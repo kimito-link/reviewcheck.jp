@@ -24,6 +24,7 @@ import { incrementDiagnosisCount } from "@/lib/diagnosisCounter";
 import { publishCohort, shouldRecordCohort } from "@/lib/cohort/service";
 import type { CohortPublic } from "@/lib/cohort/public";
 import { corsHeaders, getCacheStore, guardPlacesCall } from "@/lib/costGuard";
+import { saveShareResult } from "@/lib/share/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -228,6 +229,7 @@ async function handle(request: Request, body: DiagnoseBody) {
     if (!demo) {
       incrementDiagnosisCount().catch(() => {});
     }
+    const saved = await saveShareResult(result);
     let cohort: CohortPublic = { show: false };
     if (!demo && store.source !== "mock") {
       const touched =
@@ -255,6 +257,7 @@ async function handle(request: Request, body: DiagnoseBody) {
     return NextResponse.json(
       {
         ...result,
+        ...(saved ? { shareId: saved.id } : {}),
         ...(notices.length > 0 ? { notices } : {}),
         cohort,
       },

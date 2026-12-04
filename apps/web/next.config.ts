@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
     "@reviewcheck/ui",
   ],
   poweredByHeader: false,
+  // OG画像の日本語フォント。パスが process.cwd() 経由だと関数に同梱されないことがある。
+  outputFileTracingIncludes: {
+    "/r/[id]/opengraph-image": ["./assets/fonts/NotoSansJP-Bold.ttf"],
+    "/report/[id]/opengraph-image": ["./assets/fonts/NotoSansJP-Bold.ttf"],
+  },
   async headers() {
     // CSP対応(2026-10-08): malwarecheck.site診断で90/100、該当は
     // 「不正なスクリプトの実行を防ぐ設定」(CSP未設定)の1件のみだった。
