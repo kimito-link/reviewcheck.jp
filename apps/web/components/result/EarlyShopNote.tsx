@@ -2,7 +2,7 @@ import { earlyShopLines } from "@/lib/share/copy";
 
 /**
  * 口コミが少ない店向けの中間目標。
- * 呼び出し側は、この直後に競合との件数差を置く。
+ * 点数の直後、地図と競合との差の文より前に置く。
  */
 export function EarlyShopNote({ reviewCount }: { reviewCount: number }) {
   const lines = earlyShopLines(reviewCount);

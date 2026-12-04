@@ -48,10 +48,20 @@ describe("結果画面の共有と件数が少ない店", () => {
       <ReportView result={few} shareUrl="https://reviewcheck.jp/r/abcdef012345/" />,
     );
     const goal = screen.getByRole("heading", { name: "まずは100件へ" });
+    const area = screen.getByRole("heading", { name: "このエリアで比べたお店" });
+    const factor = screen.getByText("競合平均との比較");
     const gap = screen.getByRole("heading", { name: "周辺との比較" });
     const catchUp = screen.getByRole("heading", { name: "目標まで、あと何件か" });
+    expect(goal.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(goal.compareDocumentPosition(factor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(goal.compareDocumentPosition(gap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(gap.compareDocumentPosition(catchUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const body = container.textContent ?? "";
+    const goalAt = body.indexOf("まずは100件へ");
+    for (const marker of ["下回っている", "競合平均との比較", "比べて差があります", "中央値に届く"]) {
+      const at = body.indexOf(marker);
+      if (at >= 0) expect(goalAt).toBeLessThan(at);
+    }
     expect(screen.getByText("まずは100件へ、あと55件。")).toBeInTheDocument();
     expect(screen.getByText("オープン直後は増やしやすい時期です")).toBeInTheDocument();
     expect(
