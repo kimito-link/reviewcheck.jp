@@ -120,6 +120,30 @@ h3 {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* 結果画面の固定バーの高さ。実測値は --result-sticky-offset。
+   測る前のスマホ幅は、折返しと safe-area を見込んだ高さで末尾を空ける。
+   余白は文書の下に足す。地図の上に透明な受け皿は置かない。 */
+html {
+  scroll-padding-bottom: var(--result-sticky-offset, 0px);
+}
+body {
+  padding-bottom: var(--result-sticky-offset, 0px);
+}
+@media (max-width: 639px) {
+  html:has([data-result-sticky]) {
+    scroll-padding-bottom: var(
+      --result-sticky-offset,
+      calc(12.5rem + env(safe-area-inset-bottom, 0px))
+    );
+  }
+  body:has([data-result-sticky]) {
+    padding-bottom: var(
+      --result-sticky-offset,
+      calc(12.5rem + env(safe-area-inset-bottom, 0px))
+    );
+  }
+}
+
 /* Places 由来の一覧に添える出典。文言は Google Maps のまま、訳さず1行に保つ。
    ロゴ画像は置かない。Roboto の読み込みは任意なので、既存の本文書体へ落とす。 */
 .gmp-attribution {
