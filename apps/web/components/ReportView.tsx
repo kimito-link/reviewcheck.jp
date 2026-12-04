@@ -26,6 +26,7 @@ import { ResultActionProvider } from "./result/ResultActionContext";
 import { ResultHook, ResultMethodDetails, UnconfirmedList } from "./result/ResultReading";
 import { ResultNextCta } from "./result/ResultNextCta";
 import { EarlyShopNote } from "./result/EarlyShopNote";
+import { leadWithEarlyGoal } from "@/lib/share/copy";
 import { LineShareCopy } from "./result/LineShareCopy";
 import { ScoreHistoryNote } from "./result/ScoreHistoryNote";
 import { ScrollToResultScore } from "./result/ScrollToResultScore";
@@ -211,13 +212,17 @@ export function ReportView({
             </div>
           </div>
 
+          <EarlyShopNote reviewCount={store.reviewCount} />
+
           {area ? <AreaCompare area={area} /> : null}
 
           <section data-result-section="findings" className="space-y-4">
             <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
               主な所見
             </h2>
-            <p className="text-base leading-relaxed text-slate-800">{result.summary}</p>
+            <p className="text-base leading-relaxed text-slate-800">
+              {leadWithEarlyGoal(store.reviewCount, result.summary)}
+            </p>
             <FindingCard result={result} />
             {result.reviewAnalysis ? (
               <ReviewInsights analysis={result.reviewAnalysis} />
@@ -258,7 +263,6 @@ export function ReportView({
               </ul>
             ) : null}
 
-            <EarlyShopNote reviewCount={store.reviewCount} />
             {comparison ? (
               <div>
                 <h3 className="text-base font-bold text-slate-900">周辺との比較</h3>

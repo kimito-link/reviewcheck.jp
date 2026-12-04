@@ -5,6 +5,7 @@ import {
   buildLineSummary,
   buildSharePreview,
   earlyShopLines,
+  leadWithEarlyGoal,
 } from "./copy";
 import {
   SHARE_TTL_SEC,
@@ -179,6 +180,16 @@ describe("共有文", () => {
     expect(behindPreview.description).toContain("競合に並ぶまであと約");
     expect(behindPreview.description).not.toContain("まずは100件へ");
     expect(behindPreview.title).toBe("百件店｜★4.1・口コミ120件");
+    const led = leadWithEarlyGoal(
+      15,
+      "口コミ数が15件で、周辺21店の平均1635件を下回っている状態です。",
+    );
+    expect(led.startsWith("まずは100件へ、あと85件。オープン直後は増やしやすい時期です。")).toBe(
+      true,
+    );
+    expect(led).toContain("下回っている");
+    expect(leadWithEarlyGoal(120, "競合に並ぶまで")).toBe("競合に並ぶまで");
+    expect(leadWithEarlyGoal(15, led)).toBe(led);
   });
 
   test("共有URLは短いIDを優先し、wwwは付けない", () => {

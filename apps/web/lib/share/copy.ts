@@ -49,6 +49,18 @@ export function earlyShopLines(reviewCount: number): string[] | null {
   return [`${goal.lead}。`, goal.timing];
 }
 
+/**
+ * 100件未満の本文は、競合との差より先に中間目標を置く。
+ * 100件以上、または既に目標の文で始まっているときはそのまま。
+ */
+export function leadWithEarlyGoal(reviewCount: number, text: string): string {
+  const goal = earlyGoalCopy(reviewCount);
+  if (!goal) return text;
+  const lead = `${goal.text}。`;
+  if (text.startsWith(goal.lead)) return text;
+  return `${lead}${text}`;
+}
+
 export interface SharePreview {
   title: string;
   description: string;

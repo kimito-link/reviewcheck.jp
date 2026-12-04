@@ -5,6 +5,7 @@ import {
   THREAD_MAP_TEXTS,
 } from "@reviewcheck/core";
 import { visibleSecondaryChips } from "@/lib/resultCopy";
+import { leadWithEarlyGoal } from "@/lib/share/copy";
 import { ThreadMap } from "./ThreadMap";
 
 /**
@@ -33,7 +34,10 @@ export function FindingCard({ result }: { result: DiagnosisResult }) {
 
       <h2 className="mt-3 text-xl font-bold text-slate-900">{primary.name}</h2>
       <p className="mt-2 text-base leading-relaxed text-slate-800">
-        {primary.finding} {primary.structure}
+        {leadWithEarlyGoal(
+          result.input.store.reviewCount,
+          `${primary.finding} ${primary.structure}`,
+        )}
       </p>
 
       {chips.length > 0 ? (
