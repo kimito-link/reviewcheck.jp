@@ -258,6 +258,7 @@ export function ReportView({
               </ul>
             ) : null}
 
+            <EarlyShopNote reviewCount={store.reviewCount} />
             {comparison ? (
               <div>
                 <h3 className="text-base font-bold text-slate-900">周辺との比較</h3>
@@ -353,8 +354,6 @@ export function ReportView({
               })}
             </ul>
           ) : null}
-
-          <EarlyShopNote reviewCount={store.reviewCount} />
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <h3 className="text-base font-bold text-slate-900">

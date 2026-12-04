@@ -9,7 +9,8 @@ import type { DiagnosisResult } from "@reviewcheck/core";
  *
  * 100件は Google の公式なしきい値ではない。周辺の老舗は数百件あることが多く、
  * その差だけを見ると次の一歩が遠すぎる。まず届く中間の目標として 100 件を置く。
- * 差そのもの（あと何件で競合に並ぶか）は、この表示では消さない。
+ * 差そのもの（あと何件で競合に並ぶか）は、結果画面ではこの目標の下に残す。
+ * OGPは、100件未満の店では中間目標を先に出す。
  */
 export const EARLY_REVIEW_COUNT = 100;
 
@@ -20,15 +21,32 @@ export function isEarlyReviewShop(reviewCount: number): boolean {
   return Number.isFinite(reviewCount) && reviewCount >= 0 && reviewCount < EARLY_REVIEW_COUNT;
 }
 
-export function earlyShopLines(reviewCount: number): string[] | null {
+export interface EarlyGoalCopy {
+  /** 100件までの残り。小数の口コミ数は切り捨ててから引く。 */
+  rest: number;
+  /** まずは100件へ、あとN件 */
+  lead: string;
+  timing: string;
+  /** OGP・OG画像・要約で使う1文。 */
+  text: string;
+}
+
+/**
+ * 100件未満の中間目標。OGP、結果画面、LINE要約が同じしきい値と文面を使う。
+ * 100件以上は null。
+ */
+export function earlyGoalCopy(reviewCount: number): EarlyGoalCopy | null {
   if (!isEarlyReviewShop(reviewCount)) return null;
-  const current = Math.floor(reviewCount);
-  const rest = EARLY_REVIEW_COUNT - current;
-  return [
-    `口コミは${current}件で、100件未満です。`,
-    "件数が少ない時期は、1件が星の平均と件数の両方に残りやすい時期です。オープン直後も、この時期にあたります。",
-    `周辺との件数の差は、結果にそのまま出しています。それとは別に、まず100件を中間の目標にします。あと${rest}件です。`,
-  ];
+  const rest = EARLY_REVIEW_COUNT - Math.floor(reviewCount);
+  const lead = `まずは100件へ、あと${rest}件`;
+  const timing = "オープン直後は増やしやすい時期です";
+  return { rest, lead, timing, text: `${lead}。${timing}` };
+}
+
+export function earlyShopLines(reviewCount: number): string[] | null {
+  const goal = earlyGoalCopy(reviewCount);
+  if (!goal) return null;
+  return [`${goal.lead}。`, goal.timing];
 }
 
 export interface SharePreview {
@@ -61,7 +79,8 @@ export function buildSharePreview(result: DiagnosisResult): SharePreview {
   const name = store.name?.trim() || "店舗";
   const ratingText = `星${store.rating.toFixed(1)}`;
   const reviewText = `口コミ${store.reviewCount}件`;
-  const gapText = gapPreviewText(result);
+  const goal = earlyGoalCopy(store.reviewCount);
+  const gapText = goal?.text ?? gapPreviewText(result);
   const score = Number.isFinite(result.score) ? Math.round(result.score) : null;
   return {
     title: `${name}｜★${store.rating.toFixed(1)}・${reviewText}`,
@@ -120,10 +139,9 @@ function gapLine(result: DiagnosisResult): string {
 }
 
 function nextActionLine(result: DiagnosisResult): string {
-  const count = result.input.store.reviewCount;
-  if (isEarlyReviewShop(count)) {
-    const rest = EARLY_REVIEW_COUNT - Math.floor(count);
-    return `次にやること：まず口コミ100件を中間の目標にする（あと${rest}件）`;
+  const goal = earlyGoalCopy(result.input.store.reviewCount);
+  if (goal) {
+    return `次にやること：${goal.text}`;
   }
   const five = result.simulation.scenarios.find((s) => s.id === "five-only");
   if (five && five.reviewsNeeded != null && five.reviewsNeeded > 0) {

@@ -133,12 +133,17 @@ describe("共有文", () => {
     expect(lines[0]).toBe("鮨門 京都店：星4.2・口コミ38件");
     expect(lines[1]).toContain("少ない");
     expect(lines[1]).toContain(`${Math.abs(sample.comparison?.reviewCountDiff ?? 0)}件`);
-    expect(lines[2]).toContain("まず口コミ100件");
+    expect(lines[2]).toContain("まずは100件へ、あと62件");
+    expect(lines[2]).toContain("オープン直後は増やしやすい時期です");
     expect(lines[3]).toBe(url);
     const preview = buildSharePreview(sample);
     expect(preview.title).toBe("鮨門 京都店｜★4.2・口コミ38件");
-    expect(preview.description).toContain(
-      `競合に並ぶまであと約${Math.abs(sample.comparison?.reviewCountDiff ?? 0)}件`,
+    expect(preview.description).toBe(
+      "まずは100件へ、あと62件。オープン直後は増やしやすい時期です。口コミチェック.jp",
+    );
+    expect(preview.description).not.toContain("競合に並ぶまで");
+    expect(preview.gapText).toBe(
+      "まずは100件へ、あと62件。オープン直後は増やしやすい時期です",
     );
     expect(preview.scoreText).toContain(`${sample.score}点`);
     const text = `${lines.join("\n")}\n${preview.title}\n${preview.description}\n${earlyShopLines(38)?.join("\n")}`;
@@ -148,8 +153,8 @@ describe("共有文", () => {
   });
 
   test("100件未満だけ中間目標を出し、100件以上は出さない", () => {
-    expect(earlyShopLines(99)?.[2]).toContain("あと1件");
-    expect(earlyShopLines(0)?.[0]).toContain("0件");
+    expect(earlyShopLines(99)?.join("")).toContain("あと1件");
+    expect(earlyShopLines(0)?.join("")).toContain("あと100件");
     expect(earlyShopLines(100)).toBeNull();
     expect(earlyShopLines(101)).toBeNull();
     const established = diagnose({
@@ -159,9 +164,21 @@ describe("共有文", () => {
       ruleVersion: "1.0",
     });
     const lines = buildLineSummary(established, "https://reviewcheck.jp/r/0123456789ab/");
-    expect(lines).not.toContain("100件を中間");
+    expect(lines).not.toContain("まずは100件へ");
     expect(lines).toContain("多い");
-    expect(buildSharePreview(established).description).toContain("平均以上");
+    const establishedPreview = buildSharePreview(established);
+    expect(establishedPreview.description).toContain("平均以上");
+    expect(establishedPreview.description).not.toContain("まずは100件へ");
+    const behind = diagnose({
+      store: { name: "百件店", rating: 4.1, reviewCount: 120, source: "manual" },
+      competitors: [{ name: "隣", rating: 4.4, reviewCount: 300 }],
+      diagnosedAt: "2026-12-03T00:00:00.000Z",
+      ruleVersion: "1.0",
+    });
+    const behindPreview = buildSharePreview(behind);
+    expect(behindPreview.description).toContain("競合に並ぶまであと約");
+    expect(behindPreview.description).not.toContain("まずは100件へ");
+    expect(behindPreview.title).toBe("百件店｜★4.1・口コミ120件");
   });
 
   test("共有URLは短いIDを優先し、wwwは付けない", () => {
