@@ -47,14 +47,21 @@ describe("結果画面の共有と件数が少ない店", () => {
     const { container } = render(
       <ReportView result={few} shareUrl="https://reviewcheck.jp/r/abcdef012345/" />,
     );
-    expect(screen.getByRole("heading", { name: "100件までの中間の目標" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "目標まで、あと何件か" })).toBeInTheDocument();
+    const goal = screen.getByRole("heading", { name: "まずは100件へ" });
+    const gap = screen.getByRole("heading", { name: "周辺との比較" });
+    const catchUp = screen.getByRole("heading", { name: "目標まで、あと何件か" });
+    expect(goal.compareDocumentPosition(gap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(gap.compareDocumentPosition(catchUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("まずは100件へ、あと55件。")).toBeInTheDocument();
+    expect(screen.getByText("オープン直後は増やしやすい時期です")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "このエリアで比べたお店" }),
     ).toBeInTheDocument();
     expect(container.querySelector("[data-result-section='score']")).toBeTruthy();
     const summary = screen.getByLabelText("LINEで送る用の要約") as HTMLTextAreaElement;
     expect(summary.value.split("\n")).toHaveLength(4);
+    expect(summary.value.split("\n")[1]).toContain("少ない");
+    expect(summary.value.split("\n")[2]).toContain("まずは100件へ、あと55件");
     expect(summary.value).toContain("https://reviewcheck.jp/r/abcdef012345/");
     expect(summary.value).not.toMatch(/無料|必ず|保証|今すぐ|緊急/);
     fireEvent.click(screen.getByRole("button", { name: "LINEで送る用の要約をコピー" }));
@@ -68,7 +75,7 @@ describe("結果画面の共有と件数が少ない店", () => {
     render(
       <ReportView result={many} shareUrl="https://reviewcheck.jp/r/0123456789ab/" />,
     );
-    expect(screen.queryByRole("heading", { name: "100件までの中間の目標" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "まずは100件へ" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "目標まで、あと何件か" })).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "このエリアで比べたお店" }),
