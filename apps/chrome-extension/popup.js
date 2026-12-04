@@ -157,6 +157,14 @@ function showResult(view) {
   els.result.classList.remove("hidden");
 }
 
+function shareUrlFromResult(result) {
+  const id = result?.shareId;
+  if (typeof id === "string" && /^[a-f0-9]{12}$/.test(id)) {
+    return `${CONFIG.API_BASE}/r/${id}/`;
+  }
+  return `${CONFIG.API_BASE}/report/${encodeReportId(result.input)}/`;
+}
+
 function viewFromApi(result) {
   const store = result?.input?.store ?? {};
   return {
@@ -167,7 +175,7 @@ function viewFromApi(result) {
     reviewCount: store.reviewCount,
     points: pickHighlights(result),
     diagnosedAt: result.diagnosedAt,
-    reportUrl: `${CONFIG.API_BASE}/report/${encodeReportId(result.input)}/`,
+    reportUrl: shareUrlFromResult(result),
   };
 }
 

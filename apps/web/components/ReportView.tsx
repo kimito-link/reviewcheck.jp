@@ -25,6 +25,8 @@ import { OtherMenus } from "./result/OtherMenus";
 import { ResultActionProvider } from "./result/ResultActionContext";
 import { ResultHook, ResultMethodDetails, UnconfirmedList } from "./result/ResultReading";
 import { ResultNextCta } from "./result/ResultNextCta";
+import { EarlyShopNote } from "./result/EarlyShopNote";
+import { LineShareCopy } from "./result/LineShareCopy";
 import { ScoreHistoryNote } from "./result/ScoreHistoryNote";
 import { ScrollToResultScore } from "./result/ScrollToResultScore";
 import { SharerLineConsult } from "./SharerLineConsult";
@@ -352,6 +354,8 @@ export function ReportView({
             </ul>
           ) : null}
 
+          <EarlyShopNote reviewCount={store.reviewCount} />
+
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <h3 className="text-base font-bold text-slate-900">
               目標まで、あと何件か
@@ -445,6 +449,7 @@ export function ReportView({
 
         {shareUrl ? (
           <div data-result-section="share" className="space-y-4">
+            <LineShareCopy result={result} url={shareUrl} refLine={refLine} />
             <ShareReport
               url={shareUrl}
               storeName={store.name}

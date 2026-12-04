@@ -1,6 +1,6 @@
 // 口コミチェック.jp - 簡易サービスワーカー（PWA）
 // 診断結果はキャッシュせず、静的アセットのみ軽くキャッシュする。
-const CACHE_NAME = "reviewcheck-v1";
+const CACHE_NAME = "reviewcheck-v2";
 const PRECACHE = ["/", "/check/", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -24,7 +24,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   // APIや診断結果は常にネットワーク（キャッシュしない）
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/report/")) {
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/report/") ||
+    url.pathname.startsWith("/r/")
+  ) {
     return;
   }
   if (url.origin !== self.location.origin) return;

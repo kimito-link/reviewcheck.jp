@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { Competitor, DiagnosisResult, NearbyStore } from "@reviewcheck/core";
-import { encodeReportId } from "@reviewcheck/core";
 import { SITE, POLICY_NOTE } from "@reviewcheck/config";
+import { buildShareUrl, isShareId } from "@/lib/share/url";
 import { ReportView } from "./ReportView";
 import { Disclaimer } from "./Disclaimer";
 import { resolveRefCode } from "@/lib/affiliateRef";
@@ -38,6 +38,7 @@ export function DiagnoseForm({ initialQuery = "" }: { initialQuery?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [result, setResult] = useState<DiagnosisResult | null>(null);
+  const [shareId, setShareId] = useState<string | null>(null);
   const [cohort, setCohort] = useState<CohortPublic | null>(null);
 
   // アフィリエイター紹介コード（?ref=RH-XXXX で着地時）。監視サブスクの橋URLに伝搬し、
@@ -180,6 +181,7 @@ export function DiagnoseForm({ initialQuery = "" }: { initialQuery?: string }) {
     setError(null);
     setNotice(null);
     setResult(null);
+    setShareId(null);
     setCohort(null);
     if (!demo && !place && !query.trim() && rating.trim() === "") {
       setError("店舗名またはGoogleマップURLを入力してください（または「デモで試す」）。");
@@ -206,6 +208,7 @@ export function DiagnoseForm({ initialQuery = "" }: { initialQuery?: string }) {
         setError(data.error ?? "診断に失敗しました。");
       } else {
         setResult(data as DiagnosisResult);
+        setShareId(isShareId(data?.shareId) ? data.shareId : null);
         setCohort(parseCohortPublic(data?.cohort));
         // 予算切れ等で取得しなかった項目（例: 競合比較）を「未取得」と伝える。
         if (Array.isArray(data?.notices) && data.notices.length > 0) {
@@ -219,9 +222,9 @@ export function DiagnoseForm({ initialQuery = "" }: { initialQuery?: string }) {
     }
   }
 
-  const shareUrl = result
-    ? `${SITE.baseUrl}/report/${encodeReportId(result.input)}/`
-    : undefined;
+  const shareOrigin =
+    typeof window !== "undefined" ? window.location.origin : SITE.baseUrl;
+  const shareUrl = result ? buildShareUrl(shareOrigin, shareId, result.input) : undefined;
 
   return (
     <div className="space-y-8">

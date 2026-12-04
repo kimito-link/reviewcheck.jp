@@ -5,7 +5,6 @@ import {
   decodeReportId,
   SCORE_RULE_VERSION,
 } from "@reviewcheck/core";
-import { SITE } from "@reviewcheck/config";
 import { Container } from "@/components/Container";
 import { ReportView } from "@/components/ReportView";
 import { AffiliateRefCapture } from "@/components/AffiliateRefCapture";
@@ -13,6 +12,9 @@ import { JsonLd } from "@/components/JsonLd";
 import { buildMetadata } from "@/lib/seo";
 import { breadcrumbJsonLd } from "@/lib/jsonld";
 import { publishCohort } from "@/lib/cohort/service";
+import { buildSharePreview } from "@/lib/share/copy";
+import { requestOrigin } from "@/lib/share/origin";
+import { saveShareResult } from "@/lib/share/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -44,19 +46,24 @@ export async function generateMetadata({
     const result = diagnose(input, {
       providers: input.store.source === "places" ? ["google-places"] : [],
     });
-    const name = result.input.store.name ? `｜${result.input.store.name}` : "";
-    title = `選ばれやすさ ${result.score}点（目安）${name}`;
-    description = `選ばれやすさ ${result.score}点（目安）。採点ルール v${SCORE_RULE_VERSION}。Googleマップの公開情報から計算した目安で、断定ではありません。`;
+    const preview = buildSharePreview(result);
+    title = preview.title;
+    description = `${preview.description} 採点ルール v${SCORE_RULE_VERSION}。断定ではありません。`;
   } catch {
     /* タイトルは汎用のまま */
   }
-  return buildMetadata({
-    title,
-    description,
-    path: `/report/${id}/`,
-    ogType: "article",
-    omitOgImage: true,
-  });
+  const origin = await requestOrigin();
+  return {
+    ...buildMetadata({
+      title,
+      description,
+      path: `/report/${id}/`,
+      ogType: "article",
+      omitOgImage: true,
+    }),
+    // 画像のURLを、今開いているホストにする。プレビューでも本番でも同じホストから取れる。
+    metadataBase: new URL(origin),
+  };
 }
 
 export default async function ReportPage({
@@ -113,7 +120,9 @@ export default async function ReportPage({
     );
   }
 
-  const shareUrl = `${SITE.baseUrl}/report/${id}/`;
+  const origin = await requestOrigin();
+  const saved = await saveShareResult(result);
+  const shareUrl = saved ? `${origin}/r/${saved.id}/` : `${origin}/report/${id}/`;
   const fetchedAtRecorded =
     typeof input.diagnosedAt === "string" &&
     !Number.isNaN(Date.parse(input.diagnosedAt));

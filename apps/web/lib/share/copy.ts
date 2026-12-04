@@ -1,0 +1,137 @@
+import type { DiagnosisResult } from "@reviewcheck/core";
+
+/**
+ * 口コミ100件未満を「件数が少ない店」とする。
+ *
+ * Places API (New) の openingDate は、businessStatus が FUTURE_OPENING
+ * （これから開く店）のときだけ入る。過去の開店日は返らない。
+ * だから「新しい店」はオープン日では分けない。
+ *
+ * 100件は Google の公式なしきい値ではない。周辺の老舗は数百件あることが多く、
+ * その差だけを見ると次の一歩が遠すぎる。まず届く中間の目標として 100 件を置く。
+ * 差そのもの（あと何件で競合に並ぶか）は、この表示では消さない。
+ */
+export const EARLY_REVIEW_COUNT = 100;
+
+/** 結果・共有文・OGPに置かない言葉。 */
+export const BANNED_SHARE_WORDS = ["無料", "必ず", "保証", "今すぐ", "緊急"] as const;
+
+export function isEarlyReviewShop(reviewCount: number): boolean {
+  return Number.isFinite(reviewCount) && reviewCount >= 0 && reviewCount < EARLY_REVIEW_COUNT;
+}
+
+export function earlyShopLines(reviewCount: number): string[] | null {
+  if (!isEarlyReviewShop(reviewCount)) return null;
+  const current = Math.floor(reviewCount);
+  const rest = EARLY_REVIEW_COUNT - current;
+  return [
+    `口コミは${current}件で、100件未満です。`,
+    "件数が少ない時期は、1件が星の平均と件数の両方に残りやすい時期です。オープン直後も、この時期にあたります。",
+    `周辺との件数の差は、結果にそのまま出しています。それとは別に、まず100件を中間の目標にします。あと${rest}件です。`,
+  ];
+}
+
+export interface SharePreview {
+  title: string;
+  description: string;
+  shopName: string;
+  ratingText: string;
+  ratingValue: number | null;
+  reviewText: string;
+  gapText: string;
+  scoreText: string | null;
+}
+
+export function fallbackSharePreview(): SharePreview {
+  return {
+    title: "口コミ診断",
+    description: "Googleマップの公開情報から計算した口コミの目安です。口コミチェック.jp",
+    shopName: "口コミ診断",
+    ratingText: "星 —",
+    ratingValue: null,
+    reviewText: "口コミ —",
+    gapText: "公開情報からの目安です",
+    scoreText: null,
+  };
+}
+
+/** LINEのリンクプレビューとOG画像に出す文。数値は診断結果だけを使う。 */
+export function buildSharePreview(result: DiagnosisResult): SharePreview {
+  const store = result.input.store;
+  const name = store.name?.trim() || "店舗";
+  const ratingText = `星${store.rating.toFixed(1)}`;
+  const reviewText = `口コミ${store.reviewCount}件`;
+  const gapText = gapPreviewText(result);
+  const score = Number.isFinite(result.score) ? Math.round(result.score) : null;
+  return {
+    title: `${name}｜★${store.rating.toFixed(1)}・${reviewText}`,
+    description: `${gapText}。口コミチェック.jp`,
+    shopName: name,
+    ratingText,
+    ratingValue: store.rating,
+    reviewText,
+    gapText,
+    scoreText: score == null ? null : `選ばれやすさ ${score}点（目安）`,
+  };
+}
+
+/**
+ * 競合の口コミ数に並ぶまでの件数。
+ * 星を上げるシミュレーション（画面の「あと何件」）とは別で、件数の差そのもの。
+ */
+export function gapPreviewText(result: DiagnosisResult): string {
+  const diff = result.comparison?.reviewCountDiff;
+  if (diff == null) {
+    return "周辺のお店との比較は、今回の結果には含まれていません";
+  }
+  if (diff < 0) {
+    return `競合に並ぶまであと約${Math.abs(diff)}件（目安）`;
+  }
+  if (diff > 0) {
+    return "口コミ数は周辺の平均以上です（目安）";
+  }
+  return "口コミ数は周辺の平均と同じです（目安）";
+}
+
+/** LINEに貼る3行＋短いURL。 */
+export function buildLineSummary(result: DiagnosisResult, shareUrl: string): string {
+  return [ownLine(result), gapLine(result), nextActionLine(result), shareUrl].join("\n");
+}
+
+function ownLine(result: DiagnosisResult): string {
+  const store = result.input.store;
+  const name = store.name?.trim();
+  const head = name ? `${name}：` : "";
+  return `${head}星${store.rating.toFixed(1)}・口コミ${store.reviewCount}件`;
+}
+
+function gapLine(result: DiagnosisResult): string {
+  const diff = result.comparison?.reviewCountDiff;
+  if (diff == null) {
+    return "周辺のお店との比較は、今回の結果には含まれていません";
+  }
+  if (diff < 0) {
+    return `周辺の平均より口コミが約${Math.abs(diff)}件少ない状態です`;
+  }
+  if (diff > 0) {
+    return `周辺の平均より口コミが約${diff}件多い状態です`;
+  }
+  return "口コミ数は周辺の平均と同じです";
+}
+
+function nextActionLine(result: DiagnosisResult): string {
+  const count = result.input.store.reviewCount;
+  if (isEarlyReviewShop(count)) {
+    const rest = EARLY_REVIEW_COUNT - Math.floor(count);
+    return `次にやること：まず口コミ100件を中間の目標にする（あと${rest}件）`;
+  }
+  const five = result.simulation.scenarios.find((s) => s.id === "five-only");
+  if (five && five.reviewsNeeded != null && five.reviewsNeeded > 0) {
+    return `次にやること：星5の口コミがあと約${five.reviewsNeeded}件で、目標の星に近づく目安です`;
+  }
+  const diff = result.comparison?.reviewCountDiff;
+  if (diff != null && diff < 0) {
+    return "次にやること：周辺の口コミ数に近づける";
+  }
+  return "次にやること：いまの星と件数を維持する";
+}

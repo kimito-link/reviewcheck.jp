@@ -24,7 +24,7 @@
 | 電話 | `internationalPhoneNumber` | プロフィール充実度に利用 |
 | サイト | `websiteUri` | プロフィール充実度に利用 |
 | マップURL | `googleMapsUri` | |
-| 営業時間 | `regularOpeningHours` | 有無のみ充実度に利用 |
+| 営業時間 | `regularOpeningHours` と `currentOpeningHours` | 有無のみ充実度に利用。マップの「営業開始」は current 側（次の7日・特別営業・nextOpenTime）だけのことがある。同じ Place Details に足すので呼び出し回数は増えない。openingDate はこれから開く店だけなので使わない |
 | 座標 | `location` | 公開の緯度経度。Place Details では元から取得し、店舗入力に残す。同業の Text Search にも `places.location` を足す（追加リクエストなし。rating より下の項目） |
 | place_id | `id` | |
 

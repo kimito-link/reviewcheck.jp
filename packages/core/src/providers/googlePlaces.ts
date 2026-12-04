@@ -42,6 +42,74 @@ export const COMPETITOR_SEARCH_FIELD_MASK =
   "places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.location";
 
 /**
+ * 店舗本体の Place Details FieldMask。
+ * 1回の Place Details に載せる。項目を足しても呼び出し回数は増えない。
+ * regularOpeningHours と currentOpeningHours は、rating と同じ
+ * Place Details Enterprise。reviews が既に Enterprise + Atmosphere なので、
+ * 営業時間を足しても SKU は上がらない。
+ *
+ * currentOpeningHours は、これから7日分（特別営業を含む）と nextOpenTime。
+ * Googleマップの「営業開始 17:00」はこちらだけに入り、regularOpeningHours
+ * （通常の週次スケジュール）が欠けることがある。
+ * openingDate は「これから開く店」（FUTURE_OPENING）にしか返らない。
+ * 過去の開店日ではないので、ここには入れない。
+ */
+export const PLACE_DETAILS_FIELD_MASK = [
+  "id",
+  "displayName",
+  "formattedAddress",
+  "rating",
+  "userRatingCount",
+  "primaryType",
+  "primaryTypeDisplayName",
+  "internationalPhoneNumber",
+  "websiteUri",
+  "googleMapsUri",
+  "regularOpeningHours",
+  "currentOpeningHours",
+  "location",
+  "reviews",
+].join(",");
+
+/**
+ * 営業時間が登録されているか。
+ * 空オブジェクト `{}` や openNow だけでは「登録あり」にしない。
+ * 期間・曜日の説明・次に開く/閉まる時刻・特別日のいずれかがあるときだけ true。
+ * regular と current のどちらに入っていても true。
+ */
+export function hasRegisteredOpeningHours(...sources: unknown[]): boolean {
+  return sources.some(openingHoursPresent);
+}
+
+function openingHoursPresent(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const hours = value as {
+    periods?: unknown;
+    weekdayDescriptions?: unknown;
+    specialDays?: unknown;
+    nextOpenTime?: unknown;
+    nextCloseTime?: unknown;
+  };
+  if (Array.isArray(hours.periods) && hours.periods.length > 0) return true;
+  if (Array.isArray(hours.specialDays) && hours.specialDays.length > 0) return true;
+  if (
+    Array.isArray(hours.weekdayDescriptions) &&
+    hours.weekdayDescriptions.some(
+      (line) => typeof line === "string" && line.trim() !== "",
+    )
+  ) {
+    return true;
+  }
+  if (typeof hours.nextOpenTime === "string" && hours.nextOpenTime.trim() !== "") {
+    return true;
+  }
+  if (typeof hours.nextCloseTime === "string" && hours.nextCloseTime.trim() !== "") {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Google Places API (v1 / Places API New) adapter。
  * 環境変数 GOOGLE_PLACES_API_KEY が設定されているときのみ有効。
  *
@@ -311,22 +379,7 @@ export class GooglePlacesProvider implements StoreDataProvider {
     context: StoreContext;
     reviews: ReviewItem[];
   } | null> {
-    const fields = [
-      "id",
-      "displayName",
-      "formattedAddress",
-      "rating",
-      "userRatingCount",
-      "primaryType",
-      "primaryTypeDisplayName",
-      "internationalPhoneNumber",
-      "websiteUri",
-      "googleMapsUri",
-      "regularOpeningHours",
-      "location",
-      // 代表口コミ（最大5件程度）。口コミ分析に使う。
-      "reviews",
-    ].join(",");
+    const fields = PLACE_DETAILS_FIELD_MASK;
 
     // languageCode=ja を付けないと displayName / primaryTypeDisplayName が英語で返る
     // （例: "Ramen restaurant"）。カテゴリ等を日本語にするため必須。
@@ -357,7 +410,10 @@ export class GooglePlacesProvider implements StoreDataProvider {
       placeId: p.id ?? placeId,
       phone: p.internationalPhoneNumber,
       website: p.websiteUri,
-      hasOpeningHours: Boolean(p.regularOpeningHours),
+      hasOpeningHours: hasRegisteredOpeningHours(
+        p.regularOpeningHours,
+        p.currentOpeningHours,
+      ),
       source: "places",
       ...(point ? { lat: point.lat, lng: point.lng } : {}),
     };
@@ -396,6 +452,7 @@ interface PlaceDetails {
   websiteUri?: string;
   googleMapsUri?: string;
   regularOpeningHours?: unknown;
+  currentOpeningHours?: unknown;
   location?: { latitude?: number; longitude?: number };
   reviews?: PlaceReview[];
 }
