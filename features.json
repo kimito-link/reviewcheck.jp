@@ -1,0 +1,60 @@
+{
+  "$comment": "今動いていて、消えたら困る機能の一覧（正本: https://github.com/kimito-link/web-ios-android/blob/main/docs/ai-rules/11_NO_REGRESSION.md）。修正のたびに check-features-alive.mjs が全部そろっているか確かめる。新しい機能を作ったらここに足す。消すときは外して PR 本文に「消してよい: 機能名（理由）」を書く。",
+  "features": [
+    {
+      "name": "トップページ（店舗名を入れて口コミを無料診断）",
+      "anchors": [
+        { "file": "apps/web/app/page.tsx", "contains": "あなたの店舗は、" },
+        { "file": "apps/web/app/page.tsx", "contains": "<DiagnoseForm />" }
+      ],
+      "smoke": [{ "path": "/", "contains": "あなたの店舗は、" }]
+    },
+    {
+      "name": "無料の口コミ診断ページ",
+      "anchors": [
+        { "file": "apps/web/app/check/page.tsx", "contains": "無料で口コミ診断" },
+        { "file": "apps/web/app/check/page.tsx", "contains": "<DiagnoseForm />" }
+      ],
+      "smoke": [{ "path": "/check", "contains": "無料で口コミ診断" }]
+    },
+    {
+      "name": "診断の API（/api/diagnose）",
+      "anchors": [
+        { "file": "apps/web/app/api/diagnose/route.ts", "contains": "export async function POST" },
+        { "file": "apps/web/components/DiagnoseForm.tsx", "contains": "fetch(\"/api/diagnose\"" }
+      ]
+    },
+    {
+      "name": "料金プランと申込み（決済）",
+      "anchors": [
+        { "file": "apps/web/app/plans/page.tsx", "contains": "<PlanCards />" },
+        { "file": "apps/web/components/PlanCheckoutButton.tsx", "contains": "fetch(\"/api/checkout\"" },
+        { "file": "apps/web/app/api/checkout/route.ts", "contains": "export async function POST" }
+      ]
+    },
+    {
+      "name": "決済の知らせを受ける Stripe webhook",
+      "anchors": [
+        { "file": "apps/web/app/api/stripe/package-webhook/route.ts", "contains": "export async function POST" },
+        { "file": "apps/web/app/api/stripe/monitor-webhook/route.ts", "contains": "export async function POST" }
+      ]
+    },
+    {
+      "name": "相談・お問い合わせ",
+      "anchors": [{ "file": "apps/web/app/contact/page.tsx", "contains": "相談・お問い合わせ" }],
+      "smoke": [{ "path": "/contact", "contains": "相談・お問い合わせ" }]
+    },
+    {
+      "name": "特定商取引法に基づく表記",
+      "anchors": [{ "file": "apps/web/app/commerce-disclosure/page.tsx", "contains": "特定商取引法に基づく表記" }],
+      "smoke": [{ "path": "/commerce-disclosure", "contains": "特定商取引法に基づく表記" }]
+    },
+    {
+      "name": "Chrome 拡張（口コミチェッカーの popup）",
+      "anchors": [
+        { "file": "apps/chrome-extension/manifest.json", "contains": "\"default_popup\": \"popup.html\"" },
+        { "file": "apps/chrome-extension/popup.html", "contains": "id=\"scoreValue\"" }
+      ]
+    }
+  ]
+}
