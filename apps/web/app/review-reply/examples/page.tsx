@@ -19,7 +19,8 @@ import {
  * サービスの案内（/review-reply/）は最後に置く。
  */
 const PATH = "/review-reply/examples/";
-const TITLE = "Google口コミの返信例文｜星5・星3・星1・事実と違う口コミの返し方";
+// 2026-12-05: 検索語「google 口コミ 返信の仕方」を受けるページが無かった（このページは返し方と例文・書かないほうがよいことをまとめている）。
+const TITLE = "Google口コミの返信の仕方と例文｜星5・星3・星1・事実と違う口コミの返し方";
 const DESCRIPTION =
   "Google口コミへの返信例文を、星5のお礼・星3の改善の声・星1のクレーム・事実と違う口コミ・短いひとことの口コミに分けて紹介。コピーして店名と内容を直せば使えます。書かないほうがよいことも整理しました。";
 
@@ -65,7 +66,7 @@ export default function Page() {
             <span>返信の例文</span>
           </nav>
           <h1 className="mt-3 text-2xl font-extrabold leading-tight text-slate-900 sm:text-3xl">
-            Google口コミの返信例文
+            Google口コミの返信の仕方と例文
           </h1>
           <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-600 sm:text-base">
             {"口コミへの返信は、書いた本人だけでなく、これからお店を選ぶ人も読んでいます。星の数や内容ごとに、そのまま直して使える例文を並べました。【】の中を、お店の名前や口コミに書かれていたことに置きかえてください。"}
