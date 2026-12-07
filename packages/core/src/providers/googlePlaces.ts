@@ -41,6 +41,9 @@ export interface FetchCompetitorsOptions {
 export const COMPETITOR_SEARCH_FIELD_MASK =
   "places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.location";
 
+/** 英語検索での位置。places.id だけ（IDs Only SKU・無料）。ほかの項目を足すと有料になる。 */
+export const ENGLISH_RANK_FIELD_MASK = "places.id";
+
 /**
  * 店舗本体の Place Details FieldMask。
  * 1回の Place Details に載せる。項目を足しても呼び出し回数は増えない。
@@ -333,6 +336,38 @@ export class GooglePlacesProvider implements StoreDataProvider {
       places?: { id?: string }[];
     };
     return data.places?.[0]?.id ?? null;
+  }
+
+  /**
+   * 英語の検索語で Text Search し、自店が何番目か（1始まり）を返す。20件に無ければ null。
+   * FieldMask は places.id だけ＝「Text Search Essentials (IDs Only)」で、
+   * Google の価格表では無料・上限なし（2026-12-07 確認）。失敗したら undefined（未測定）。
+   */
+  async englishSearchRank(
+    textQuery: string,
+    placeId: string,
+  ): Promise<number | null | undefined> {
+    const key = this.apiKey;
+    if (!key) return undefined;
+    try {
+      const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask": ENGLISH_RANK_FIELD_MASK,
+        },
+        body: JSON.stringify({ textQuery, languageCode: "en", regionCode: "JP", pageSize: 20 }),
+      });
+      if (!res.ok) return undefined;
+      const data = (await res.json()) as { places?: { id?: string }[] };
+      const ids = (data.places ?? []).map((p) => p.id);
+      const own = placeId.replace(/^places\//, "");
+      const i = ids.indexOf(own);
+      return i >= 0 ? i + 1 : null;
+    } catch {
+      return undefined;
+    }
   }
 
   /** 短縮URLをリダイレクト追跡で展開し、最終URLとHTML本文を返す */

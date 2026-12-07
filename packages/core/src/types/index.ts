@@ -57,6 +57,11 @@ export interface StoreInput {
    * "found" / "notFound"。読めなかった・サイトが無いときは undefined（未確認）。
    */
   websiteEnglish?: "found" | "notFound";
+  /**
+   * 英語の検索語（例: "sushi kyoto"）での位置。rank は1始まり、20件に無ければ null。
+   * 測っていなければ項目ごと無い。地図アプリの順位は検索した人の場所で変わるので目安。
+   */
+  englishSearch?: { query: string; rank: number | null };
   /** データの出所 */
   source?: "places" | "mock" | "manual";
 }

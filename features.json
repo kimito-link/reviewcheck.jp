@@ -57,7 +57,7 @@
       ]
     },
     {
-      "name": "診断結果のGoogleマップでの見つかりやすさ（MEO の所見 M1〜M4）",
+      "name": "診断結果のGoogleマップでの見つかりやすさ（MEO の所見 M1〜M5）",
       "anchors": [
         { "file": "packages/core/src/meo/index.ts", "contains": "export function selectMeoFindings" },
         { "file": "apps/web/components/ReportView.tsx", "contains": "<MeoFindingsCard result={result} />" }

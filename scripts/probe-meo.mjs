@@ -29,6 +29,11 @@ const cases = {
     websiteEnglish: "notFound",
     reviewLanguageCounts: { ja: 5 },
   },
+  englishRankOut: {
+    ...base,
+    name: "鮨門 京都店",
+    englishSearch: { query: "sushi kyoto", rank: null },
+  },
   noEnglishPage: {
     ...base,
     name: "鮨門 京都店",
