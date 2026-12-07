@@ -400,6 +400,7 @@ export class GooglePlacesProvider implements StoreDataProvider {
     // 注: Places API では「最新口コミの鮮度」「オーナー返信の網羅」「低評価比率」は
     // 安定して取得できないため未確認（undefined）のままにし、スコア側で推定値扱いにする。
     const point = readPoint(p.location?.latitude, p.location?.longitude);
+    const languageCounts = countReviewLanguages(p.reviews);
     const store: StoreInput = {
       name: p.displayName?.text,
       address: p.formattedAddress,
@@ -416,6 +417,7 @@ export class GooglePlacesProvider implements StoreDataProvider {
       ),
       source: "places",
       ...(point ? { lat: point.lat, lng: point.lng } : {}),
+      ...(languageCounts ? { reviewLanguageCounts: languageCounts } : {}),
     };
 
     const context: StoreContext = {
@@ -440,6 +442,27 @@ export class GooglePlacesProvider implements StoreDataProvider {
   }
 }
 
+/**
+ * 口コミの原文の言語を数える。text は表示言語（ja）へ訳されたものなので使わず、
+ * originalText.languageCode だけを見る。言語が1件も分からなければ undefined。
+ * 同じ応答に入っている値を数えるだけなので、呼び出しも SKU も増えない。
+ */
+export function countReviewLanguages(
+  reviews: PlaceReview[] | undefined,
+): Record<string, number> | undefined {
+  const counts: Record<string, number> = {};
+  let total = 0;
+  for (const r of reviews ?? []) {
+    const code = r.originalText?.languageCode?.trim();
+    if (!code) continue;
+    const base = code.toLowerCase().split("-")[0];
+    if (!base || !/^[a-z]{2,3}$/.test(base)) continue;
+    counts[base] = (counts[base] ?? 0) + 1;
+    total += 1;
+  }
+  return total > 0 ? counts : undefined;
+}
+
 interface PlaceDetails {
   id?: string;
   displayName?: { text?: string };
@@ -457,7 +480,7 @@ interface PlaceDetails {
   reviews?: PlaceReview[];
 }
 
-interface PlaceReview {
+export interface PlaceReview {
   rating?: number;
   text?: { text?: string; languageCode?: string };
   originalText?: { text?: string; languageCode?: string };

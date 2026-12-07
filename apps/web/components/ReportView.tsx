@@ -7,6 +7,7 @@ import { Disclaimer } from "./Disclaimer";
 import { ShareReport } from "./ShareReport";
 import { ReviewInsights } from "./ReviewInsights";
 import { FindingCard } from "./FindingCard";
+import { MeoFindingsCard } from "./MeoFindingsCard";
 import {
   buildCountSummary,
   collectUnconfirmedLines,
@@ -224,6 +225,7 @@ export function ReportView({
               {leadWithEarlyGoal(store.reviewCount, result.summary)}
             </p>
             <FindingCard result={result} />
+            <MeoFindingsCard result={result} />
             {result.reviewAnalysis ? (
               <ReviewInsights analysis={result.reviewAnalysis} />
             ) : null}
