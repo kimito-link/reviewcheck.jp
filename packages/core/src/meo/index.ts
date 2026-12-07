@@ -18,7 +18,9 @@
 
 import type { Competitor, DiagnosisResult } from "../types/index";
 
-export type MeoFindingKey = "M1" | "M2" | "M3";
+export type MeoFindingKey = "M1" | "M2" | "M3" | "M4";
+
+export * from "./englishPage";
 
 export interface MeoSource {
   label: string;
@@ -189,14 +191,45 @@ const M3 = {
       structure:
         "英語で「地名＋料理名」と検索する方が読むのは、英語で書かれた情報です。日本語の説明を英語に書き換えると、日本のお客様が読みにくくなります。ほかの言語のページは、その言語で検索する方に向けたものです。",
       selfCare:
-        "ビジネスプロフィールの説明文は日本語を残したまま、その下に英語で要点（料理・価格帯・予約方法）を書き足すところから始められます。英語のメニューがあれば、その写真を1枚追加できます。ウェブサイトは、まず英語のページを1つ（メニューと価格・営業時間・行き方・予約方法）用意する形が考えられます。",
+        "ビジネスプロフィールの説明文は日本語を残したまま、その下に英語で要点（料理・価格帯・予約方法）を書き足すところから始められます。英語のメニューがあれば、その写真を1枚追加できます。" +
+        // 英語ページの有無を確かめられた店は M4（または不要）に任せ、ここでは繰り返さない。
+        (r.input.store.websiteEnglish
+          ? ""
+          : "ウェブサイトは、まず英語のページを1つ（メニューと価格・営業時間・行き方・予約方法）用意する形が考えられます。"),
       sources: [MEO_SOURCES.localRanking],
     };
   },
 };
 
-/** 優先順: 店名（停止の対象になり得る）→ 知名度の差 → 言語。 */
-const MEO_FINDING_DEFS = [M1, M2, M3];
+function websiteHost(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** M4「英語のページ」: 日本語以外の口コミがある店で、登録サイトに英語の入口が見つからなかった。 */
+const M4 = {
+  matches: (r: DiagnosisResult) =>
+    r.input.store.websiteEnglish === "notFound" &&
+    websiteHost(r.input.store.website) != null &&
+    M3.matches(r),
+  build: (r: DiagnosisResult): MeoFinding => ({
+    key: "M4",
+    name: "英語のページ",
+    finding: `登録されているウェブサイト（${websiteHost(r.input.store.website)}）のトップページには、英語のページやその入口が見当たりませんでした。`,
+    structure:
+      "英語で検索する方に合うのは、英語で書かれたページです。英語のページがあるだけで上位に出るとは言えませんが、英語で探す方に見つけてもらうための前提になります。ほかの言語に広げるかどうかは、来店される方の国を見てから決める形で足ります。",
+    selfCare:
+      "メニューと価格・営業時間・行き方・予約方法の4つを英語で書いたページを1つ用意し、トップページから「English」のリンクでつなぐところから始められます。日本語のページは書き換えずに残します。",
+    sources: [MEO_SOURCES.localRanking],
+  }),
+};
+
+/** 優先順: 店名（停止の対象になり得る）→ 知名度の差 → 言語 → 英語のページ。 */
+const MEO_FINDING_DEFS = [M1, M2, M3, M4];
 
 /**
  * MEO の所見を優先順にすべて返す。デモ（mock）や口コミ0件のときは空。

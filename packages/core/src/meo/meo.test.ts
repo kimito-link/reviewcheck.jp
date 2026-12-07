@@ -137,3 +137,62 @@ describe("共通", () => {
     }
   });
 });
+
+describe("英語ページの判定", () => {
+  const url = "https://sushi.example.jp/";
+  test("lang・hreflang・英語へのリンクを見つける", async () => {
+    const { detectEnglishPage } = await import("./englishPage.ts");
+    assert.equal(detectEnglishPage('<html lang="en-US"><body></body></html>', url), "found");
+    assert.equal(
+      detectEnglishPage('<html lang="ja"><link rel="alternate" hreflang="en" href="/en/">', url),
+      "found",
+    );
+    assert.equal(detectEnglishPage('<html lang="ja"><a href="/en/menu">メニュー</a>', url), "found");
+    assert.equal(detectEnglishPage('<html lang="ja"><a href="?lang=en">EN</a>', url), "found");
+    assert.equal(detectEnglishPage('<a href="https://en.example.jp/">サイト</a>', url), "found");
+    assert.equal(detectEnglishPage('<a href="/page2"><span>English</span></a>', url), "found");
+  });
+  test("日本語だけ・翻訳ウィジェットだけ・ページ内リンクだけは見つからない", async () => {
+    const { detectEnglishPage } = await import("./englishPage.ts");
+    assert.equal(detectEnglishPage('<html lang="ja"><a href="/menu">お品書き</a>', url), "notFound");
+    assert.equal(
+      detectEnglishPage(
+        '<a href="https://translate.google.com/translate?sl=ja&tl=en&u=x">English</a>',
+        url,
+      ),
+      "notFound",
+    );
+    assert.equal(detectEnglishPage('<a href="#top">English</a>', url), "notFound");
+    assert.equal(detectEnglishPage('<a href="/entry">entry</a><a href="/energy">x</a>', url), "notFound");
+  });
+});
+
+describe("M4 英語のページ", () => {
+  const withForeign = {
+    website: "https://www.sushimon.example/",
+    reviewLanguageCounts: { ja: 3, en: 2 },
+  };
+  test("外国語の口コミがあり、英語の入口が無いときに出す。M3 は英語ページの文を繰り返さない", () => {
+    const all = selectMeoFindings(makeResult({ ...withForeign, websiteEnglish: "notFound" }));
+    const m4 = all.find((f) => f.key === "M4");
+    assert.ok(m4);
+    assert.match(m4.finding, /sushimon\.example/);
+    const m3 = all.find((f) => f.key === "M3");
+    assert.ok(m3);
+    assert.doesNotMatch(m3.selfCare, /英語のページを1つ/);
+    for (const text of [m4.name, m4.finding, m4.structure, m4.selfCare]) {
+      assert.ok(isFindingBannedFree(text), text);
+    }
+  });
+  test("英語の入口がある・未確認・外国語の口コミが無いときは出さない", () => {
+    const keys = (s: Partial<StoreInput>) => selectMeoFindings(makeResult(s)).map((f) => f.key);
+    assert.ok(!keys({ ...withForeign, websiteEnglish: "found" }).includes("M4"));
+    assert.ok(!keys({ ...withForeign }).includes("M4"));
+    assert.ok(
+      !keys({ ...withForeign, reviewLanguageCounts: { ja: 5 }, websiteEnglish: "notFound" }).includes("M4"),
+    );
+    // 未確認のときは、M3 が英語ページの案内を出す
+    const m3 = selectMeoFindings(makeResult(withForeign)).find((f) => f.key === "M3");
+    assert.match(m3!.selfCare, /英語のページを1つ/);
+  });
+});
