@@ -191,8 +191,28 @@ describe("M4 英語のページ", () => {
     assert.ok(
       !keys({ ...withForeign, reviewLanguageCounts: { ja: 5 }, websiteEnglish: "notFound" }).includes("M4"),
     );
+    assert.ok(
+      !keys({ ...withForeign, reviewLanguageCounts: { ja: 5 }, websiteEnglish: "notFound", category: "整体院" }).includes("M4"),
+    );
     // 未確認のときは、M3 が英語ページの案内を出す
     const m3 = selectMeoFindings(makeResult(withForeign)).find((f) => f.key === "M3");
     assert.match(m3!.selfCare, /英語のページを1つ/);
+  });
+});
+
+describe("M4 飲食・宿", () => {
+  test("日本語の口コミしか取れなくても、飲食・宿で英語の入口が無ければ前置きつきで出す", () => {
+    const all = selectMeoFindings(
+      makeResult({
+        category: "寿司店",
+        website: "https://sushinomusashi.example/",
+        websiteEnglish: "notFound",
+        reviewLanguageCounts: { ja: 5 },
+      }),
+    );
+    const m4 = all.find((f) => f.key === "M4");
+    assert.ok(m4);
+    assert.match(m4.finding, /英語で探して来店される方がいるお店に向けた内容です/);
+    assert.ok(isFindingBannedFree(m4.finding));
   });
 });
