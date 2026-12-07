@@ -210,16 +210,33 @@ function websiteHost(url: string | undefined): string | null {
   }
 }
 
-/** M4「英語のページ」: 日本語以外の口コミがある店で、登録サイトに英語の入口が見つからなかった。 */
+/**
+ * 旅行者が探しに来やすい業種（飲食・宿）。Google の業種表示名（日本語）で見る。
+ * 口コミの言語は、日本語で問い合わせると日本語の口コミが優先して返るため、
+ * 外国人客の多い店でも数えられないことがある（2026-12-07 本番で確認）。
+ */
+const HOSPITALITY_CATEGORY =
+  /料理|食堂|レストラン|寿司|鮨|すし|ラーメン|そば|蕎麦|うどん|カフェ|喫茶|居酒屋|バー|焼肉|焼き鳥|焼鳥|天ぷら|とんかつ|定食|ダイニング|ビストロ|割烹|料亭|お好み焼|たこ焼|丼|ホテル|旅館|宿|ゲストハウス|ホステル|民泊/;
+
+export function isHospitalityCategory(category: string | undefined): boolean {
+  return Boolean(category && HOSPITALITY_CATEGORY.test(category));
+}
+
+/**
+ * M4「英語のページ」: 登録サイトに英語の入口が見つからなかった店のうち、
+ * 日本語以外の口コミがある店か、飲食・宿の店。
+ */
 const M4 = {
   matches: (r: DiagnosisResult) =>
     r.input.store.websiteEnglish === "notFound" &&
     websiteHost(r.input.store.website) != null &&
-    M3.matches(r),
+    (M3.matches(r) || isHospitalityCategory(r.input.store.category)),
   build: (r: DiagnosisResult): MeoFinding => ({
     key: "M4",
     name: "英語のページ",
-    finding: `登録されているウェブサイト（${websiteHost(r.input.store.website)}）のトップページには、英語のページやその入口が見当たりませんでした。`,
+    finding: `登録されているウェブサイト（${websiteHost(r.input.store.website)}）のトップページには、英語のページやその入口が見当たりませんでした。${
+      M3.matches(r) ? "" : "英語で探して来店される方がいるお店に向けた内容です。"
+    }`,
     structure:
       "英語で検索する方に合うのは、英語で書かれたページです。英語のページがあるだけで上位に出るとは言えませんが、英語で探す方に見つけてもらうための前提になります。ほかの言語に広げるかどうかは、来店される方の国を見てから決める形で足ります。",
     selfCare:
