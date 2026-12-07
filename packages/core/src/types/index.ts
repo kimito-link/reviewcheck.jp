@@ -52,6 +52,11 @@ export interface StoreInput {
    * 少数の見本からの目安で、来店客全体の内訳ではない。
    */
   reviewLanguageCounts?: Record<string, number>;
+  /**
+   * 登録ウェブサイトのトップに、英語のページかその入口があったか。
+   * "found" / "notFound"。読めなかった・サイトが無いときは undefined（未確認）。
+   */
+  websiteEnglish?: "found" | "notFound";
   /** データの出所 */
   source?: "places" | "mock" | "manual";
 }

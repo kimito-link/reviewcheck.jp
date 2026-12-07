@@ -21,6 +21,7 @@ import {
   type StoreInput,
 } from "@reviewcheck/core";
 import { incrementDiagnosisCount } from "@/lib/diagnosisCounter";
+import { checkEnglishPage } from "@/lib/englishPage";
 import { publishCohort, shouldRecordCohort } from "@/lib/cohort/service";
 import type { CohortPublic } from "@/lib/cohort/public";
 import { corsHeaders, getCacheStore, guardPlacesCall } from "@/lib/costGuard";
@@ -41,6 +42,9 @@ export function OPTIONS(request: Request) {
 const STORE_CACHE_TTL_SEC = 24 * 60 * 60;
 // 「見つからなかった」も覚える（同じ打ち間違いで二度払わない）。
 const NOT_FOUND_CACHE_TTL_SEC = 6 * 60 * 60;
+// 英語ページの有無。サイトの作りはそう頻繁に変わらないので1週間。読めなかったときは6時間。
+const ENGLISH_PAGE_CACHE_TTL_SEC = 7 * 24 * 60 * 60;
+type CachedEnglishPage = { status: "found" | "notFound" | null };
 type CachedStore = { notFound: true } | { notFound?: false; result: FetchStoreResult };
 
 interface DiagnoseBody {
@@ -175,6 +179,27 @@ async function handle(request: Request, body: DiagnoseBody) {
     ...stripUndefined(override),
   };
 
+  // 3.5) 英語ページの有無（MEO の所見 M4）。Google が返したサイトだけを1回読む。
+  //      手入力の URL は読まない。Places の課金は無く、競合の取得と並べて走らせる。
+  const placesWebsite =
+    base?.source === "places" && !demo ? base.website : undefined;
+  const englishPagePromise: Promise<"found" | "notFound" | null> =
+    placesWebsite && store.websiteEnglish === undefined
+      ? (async () => {
+          const key = `rc:enpage:v1:${placesWebsite}`;
+          const hit = await cacheGet<CachedEnglishPage>(cache, key);
+          if (hit) return hit.status;
+          const status = await checkEnglishPage(placesWebsite);
+          await cacheSet(
+            cache,
+            key,
+            { status } satisfies CachedEnglishPage,
+            status ? ENGLISH_PAGE_CACHE_TTL_SEC : NOT_FOUND_CACHE_TTL_SEC,
+          );
+          return status;
+        })().catch(() => null)
+      : Promise.resolve(null);
+
   // 4) 競合：手動入力があればそれを優先。無ければ周辺競合を自動検出（実データ取得時のみ）。
   let competitors: Competitor[] = body.competitors ?? [];
   if (
@@ -211,6 +236,9 @@ async function handle(request: Request, body: DiagnoseBody) {
       }
     }
   }
+
+  const englishPage = await englishPagePromise;
+  if (englishPage) store.websiteEnglish = englishPage;
 
   try {
     const result = diagnose(

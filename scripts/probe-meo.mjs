@@ -21,6 +21,13 @@ const cases = {
   all: { ...base, name: "鮨門 京都店 Sushi Mon Kyoto", reviewLanguageCounts: { ja: 3, en: 2 } },
   japaneseOnly: { ...base, name: "鮨門 京都店", reviewLanguageCounts: { ja: 5 } },
   mock: { ...base, name: "鮨門 Sushi Mon", source: "mock" },
+  noEnglishPage: {
+    ...base,
+    name: "鮨門 京都店",
+    website: "https://www.sushimon.example/",
+    websiteEnglish: "notFound",
+    reviewLanguageCounts: { ja: 3, en: 2 },
+  },
 };
 
 const out = {};
