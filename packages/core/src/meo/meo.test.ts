@@ -1,0 +1,139 @@
+/**
+ * MEO の所見（M1〜M3）の回帰テスト
+ *
+ * 【なぜこのテストがあるか】
+ * コンサルタントの助言（京都の寿司店・口コミ15件、周辺の上位店は1,000件超）を
+ * 測れた値から同じ結論で出せることと、測れないとき・あてはまらないときは何も言わないことを固定する。
+ */
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import {
+  hasBilingualStoreName,
+  readReviewLanguageCounts,
+  selectMeoFindings,
+  topCompetitorsByReviews,
+} from "./index.ts";
+import { isFindingBannedFree } from "../findings/index.ts";
+import { countReviewLanguages } from "../providers/googlePlaces.ts";
+import type { Competitor, DiagnosisResult, StoreInput } from "../types/index.ts";
+
+function makeResult(store: Partial<StoreInput>, competitors: Competitor[] = []): DiagnosisResult {
+  const s: StoreInput = { rating: 4.8, reviewCount: 15, source: "places", placeId: "own", ...store };
+  return {
+    input: { store: s, competitors },
+    diagnosedAt: "2026-12-07T00:00:00.000Z",
+    ruleVersion: "1.0",
+    score: 60,
+    band: "fair",
+    summary: "",
+    factors: [],
+    comparison: null,
+    simulation: {
+      currentRating: s.rating,
+      currentReviewCount: s.reviewCount,
+      targetRating: 4.6,
+      targetBasis: "preset",
+      scenarios: [],
+    },
+    improvements: [],
+    disclaimer: "",
+    providers: [],
+  } as DiagnosisResult;
+}
+
+const KYOTO_TOP: Competitor[] = [
+  { name: "A", rating: 4.5, reviewCount: 2400, placeId: "a" },
+  { name: "B", rating: 4.4, reviewCount: 1500, placeId: "b" },
+  { name: "C", rating: 4.3, reviewCount: 1000, placeId: "c" },
+  { name: "D", rating: 4.1, reviewCount: 40, placeId: "d" },
+];
+
+describe("M1 店名の二言語併記", () => {
+  test("日本語とローマ字の店名を見つける", () => {
+    assert.equal(hasBilingualStoreName("鮨門 京都店 Sushi Mon Kyoto"), true);
+    assert.equal(hasBilingualStoreName("バーガーキング Burger King"), true);
+  });
+  test("日本語だけ・短いローマ字だけの店名は対象にしない", () => {
+    assert.equal(hasBilingualStoreName("鮨門 京都店"), false);
+    assert.equal(hasBilingualStoreName("BAR 月"), false);
+    assert.equal(hasBilingualStoreName("Sushi Mon"), false);
+    assert.equal(hasBilingualStoreName(undefined), false);
+  });
+});
+
+describe("M2 知名度の差", () => {
+  test("上位3店と大きな差があるときに件数を並べる", () => {
+    const f = selectMeoFindings(makeResult({}, KYOTO_TOP)).find((x) => x.key === "M2");
+    assert.ok(f);
+    assert.match(f.finding, /2,400件・1,500件・1,000件/);
+    assert.match(f.finding, /15件/);
+  });
+  test("自店は上位3店から除く", () => {
+    const top = topCompetitorsByReviews(
+      [{ rating: 4, reviewCount: 9999, placeId: "own" }, ...KYOTO_TOP],
+      "own",
+    );
+    assert.deepEqual(top.map((c) => c.placeId), ["a", "b", "c"]);
+  });
+  test("差が小さい・同業が3店ない・上位店も少ないときは出さない", () => {
+    const keys = (r: DiagnosisResult) => selectMeoFindings(r).map((f) => f.key);
+    assert.ok(!keys(makeResult({ reviewCount: 500 }, KYOTO_TOP)).includes("M2"));
+    assert.ok(!keys(makeResult({}, KYOTO_TOP.slice(0, 2))).includes("M2"));
+    const small = KYOTO_TOP.map((c) => ({ ...c, reviewCount: 20 }));
+    assert.ok(!keys(makeResult({ reviewCount: 2 }, small)).includes("M2"));
+  });
+});
+
+describe("M3 日本語以外の口コミ", () => {
+  test("原文の言語だけを数える（訳文の言語は見ない）", () => {
+    const counts = countReviewLanguages([
+      { originalText: { languageCode: "en" }, text: { languageCode: "ja" } },
+      { originalText: { languageCode: "zh-Hant" } },
+      { originalText: { languageCode: "ja" } },
+      { text: { languageCode: "ja" } },
+    ]);
+    assert.deepEqual(counts, { en: 1, zh: 1, ja: 1 });
+    assert.equal(countReviewLanguages([]), undefined);
+  });
+  test("日本語以外があれば内訳を出す", () => {
+    const f = selectMeoFindings(
+      makeResult({ reviewLanguageCounts: { ja: 2, en: 2, ko: 1 } }),
+    ).find((x) => x.key === "M3");
+    assert.ok(f);
+    assert.match(f.finding, /5件のうち3件/);
+    assert.match(f.finding, /英語2件・韓国語1件/);
+  });
+  test("日本語だけ・値が無い・不正な値のときは出さない", () => {
+    const keys = (s: Partial<StoreInput>) => selectMeoFindings(makeResult(s)).map((f) => f.key);
+    assert.ok(!keys({ reviewLanguageCounts: { ja: 5 } }).includes("M3"));
+    assert.ok(!keys({}).includes("M3"));
+    assert.equal(
+      readReviewLanguageCounts({ "<script>": 1, en: -1, fr: 1.5, de: "2" }),
+      null,
+    );
+  });
+});
+
+describe("共通", () => {
+  test("デモ・口コミ0件では何も出さない", () => {
+    const store = { name: "鮨門 Sushi Mon", reviewLanguageCounts: { en: 3 } };
+    assert.deepEqual(selectMeoFindings(makeResult({ ...store, source: "mock" }, KYOTO_TOP)), []);
+    assert.deepEqual(selectMeoFindings(makeResult({ ...store, reviewCount: 0 }, KYOTO_TOP)), []);
+  });
+  test("優先順は M1 → M2 → M3、すべての文面が禁句を含まない", () => {
+    const all = selectMeoFindings(
+      makeResult(
+        { name: "鮨門 京都店 Sushi Mon Kyoto", reviewLanguageCounts: { ja: 3, en: 2 } },
+        KYOTO_TOP,
+      ),
+    );
+    assert.deepEqual(all.map((f) => f.key), ["M1", "M2", "M3"]);
+    for (const f of all) {
+      for (const text of [f.name, f.finding, f.structure, f.selfCare]) {
+        assert.ok(isFindingBannedFree(text), text);
+        assert.doesNotMatch(text, /上位(に)?表示(され|でき)ます|順位が上が/);
+      }
+      assert.ok(f.sources.length > 0);
+    }
+  });
+});

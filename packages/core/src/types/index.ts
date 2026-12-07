@@ -46,6 +46,12 @@ export interface StoreInput {
   lat?: number;
   /** 経度。lat と組で使う。片方だけでは位置にしない。 */
   lng?: number;
+  /**
+   * Place Details が返した口コミ（最大5件）の、原文の言語ごとの件数。
+   * 例: { ja: 3, en: 2 }。口コミ本文は残さず、件数だけを持つ。
+   * 少数の見本からの目安で、来店客全体の内訳ではない。
+   */
+  reviewLanguageCounts?: Record<string, number>;
   /** データの出所 */
   source?: "places" | "mock" | "manual";
 }
