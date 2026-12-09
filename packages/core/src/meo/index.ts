@@ -18,9 +18,10 @@
 
 import type { Competitor, DiagnosisResult } from "../types/index";
 
-export type MeoFindingKey = "M1" | "M2" | "M3" | "M4";
+export type MeoFindingKey = "M1" | "M2" | "M3" | "M4" | "M5";
 
 export * from "./englishPage";
+export * from "./englishQuery";
 
 export interface MeoSource {
   label: string;
@@ -245,8 +246,46 @@ const M4 = {
   }),
 };
 
-/** 優先順: 店名（停止の対象になり得る）→ 知名度の差 → 言語 → 英語のページ。 */
-const MEO_FINDING_DEFS = [M1, M2, M3, M4];
+/** 英語検索の結果を、共有URL経由の不正な値から守りつつ読む。 */
+export function readEnglishSearch(
+  raw: unknown,
+): { query: string; rank: number | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { query, rank } = raw as { query?: unknown; rank?: unknown };
+  if (typeof query !== "string" || !/^[a-z][a-z ]{1,60}$/.test(query)) return null;
+  if (rank === null) return { query, rank: null };
+  if (typeof rank === "number" && Number.isInteger(rank) && rank >= 1 && rank <= 20) {
+    return { query, rank };
+  }
+  return null;
+}
+
+/** M5「英語での検索」: 英語の検索語で、自店が何番目に出るか（測れたときだけ）。 */
+const M5 = {
+  matches: (r: DiagnosisResult) => readEnglishSearch(r.input.store.englishSearch) != null,
+  build: (r: DiagnosisResult): MeoFinding => {
+    const { query, rank } = readEnglishSearch(r.input.store.englishSearch)!;
+    const where =
+      rank == null
+        ? `20番目までに、あなたのお店は入っていませんでした。`
+        : `あなたのお店は${rank}番目に出ました。`;
+    return {
+      key: "M5",
+      name: "英語での検索",
+      finding: `英語で「${query}」と検索したときのGoogleの結果（20件まで）では、${where}`,
+      structure:
+        "Googleマップの順位は、検索した人のいる場所や端末で変わるので、この順番は目安です。順位を決めるのは、検索した言葉との関連性・距離・知名度で、英語で書かれているかどうかはその中に入っていません。英語で探す方にお店の内容が伝わる材料（英語の説明・英語のページ）と、口コミの数と評価が関わります。",
+      selfCare:
+        rank != null && rank <= 3
+          ? "月に一度、同じ言葉で検索して、この順番が動いていないかを見る習慣で、変化に自分で気づけます。"
+          : "ビジネスプロフィールの説明文の日本語の下に、料理名や地名を含む英語の要点を書き足すところから始められます。店名は日本語のまま変えません。",
+      sources: [MEO_SOURCES.localRanking],
+    };
+  },
+};
+
+/** 優先順: 店名（停止の対象になり得る）→ 英語での検索 → 知名度の差 → 言語 → 英語のページ。 */
+const MEO_FINDING_DEFS = [M1, M5, M2, M3, M4];
 
 /**
  * MEO の所見を優先順にすべて返す。デモ（mock）や口コミ0件のときは空。

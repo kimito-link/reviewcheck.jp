@@ -216,3 +216,50 @@ describe("M4 飲食・宿", () => {
     assert.ok(isFindingBannedFree(m4.finding));
   });
 });
+
+describe("英語の検索語", () => {
+  test("業種と市（東京は区）から作る", async () => {
+    const { buildEnglishSearchQuery } = await import("./englishQuery.ts");
+    assert.equal(
+      buildEnglishSearchQuery("sushi_restaurant", "〒604-8005 京都府京都市中京区河原町通り三条上ル恵比須町４４０"),
+      "sushi kyoto",
+    );
+    assert.equal(buildEnglishSearchQuery("ramen_restaurant", "日本、〒160-0022 東京都新宿区新宿3丁目"), "ramen shinjuku");
+    assert.equal(buildEnglishSearchQuery("italian_restaurant", "大阪府大阪市北区梅田1丁目"), "italian restaurant osaka");
+    assert.equal(buildEnglishSearchQuery("cafe", "長野県下諏訪町"), "cafe nagano");
+  });
+  test("飲食・宿以外・住所が読めないときは作らない", async () => {
+    const { buildEnglishSearchQuery } = await import("./englishQuery.ts");
+    assert.equal(buildEnglishSearchQuery("dentist", "京都府京都市中京区"), null);
+    assert.equal(buildEnglishSearchQuery("sushi_restaurant", "Somewhere"), null);
+    assert.equal(buildEnglishSearchQuery(undefined, "京都府京都市"), null);
+  });
+  test("英語検索の FieldMask は places.id だけ（無料の SKU を外れない）", async () => {
+    const { ENGLISH_RANK_FIELD_MASK } = await import("../providers/googlePlaces.ts");
+    assert.equal(ENGLISH_RANK_FIELD_MASK, "places.id");
+  });
+});
+
+describe("M5 英語での検索", () => {
+  test("順位と20位圏外を出し分け、M1 の次に並ぶ", () => {
+    const ranked = selectMeoFindings(makeResult({ englishSearch: { query: "sushi kyoto", rank: 7 } }));
+    assert.equal(ranked[0]!.key, "M5");
+    assert.match(ranked[0]!.finding, /「sushi kyoto」.*7番目/);
+    const out = selectMeoFindings(
+      makeResult({ name: "鮨門 Sushi Mon", englishSearch: { query: "sushi kyoto", rank: null } }),
+    );
+    assert.deepEqual(out.map((f) => f.key).slice(0, 2), ["M1", "M5"]);
+    assert.match(out[1]!.finding, /20番目までに、あなたのお店は入っていませんでした/);
+    for (const f of [ranked[0]!, out[1]!]) {
+      for (const text of [f.name, f.finding, f.structure, f.selfCare]) {
+        assert.ok(isFindingBannedFree(text), text);
+      }
+    }
+  });
+  test("不正な値・未測定では出さない", () => {
+    const keys = (s: Partial<StoreInput>) => selectMeoFindings(makeResult(s)).map((f) => f.key);
+    assert.ok(!keys({}).includes("M5"));
+    assert.ok(!keys({ englishSearch: { query: "<b>x</b>", rank: 1 } }).includes("M5"));
+    assert.ok(!keys({ englishSearch: { query: "sushi kyoto", rank: 99 } }).includes("M5"));
+  });
+});

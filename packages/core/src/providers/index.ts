@@ -150,3 +150,19 @@ export async function fetchCompetitors(
   }
   return [];
 }
+
+/**
+ * 英語の検索語での自店の位置（1始まり・20件に無ければ null・測れなければ undefined）。
+ * IDs Only の Text Search 1回（無料の SKU）。
+ */
+export async function fetchEnglishSearchRank(
+  textQuery: string,
+  placeId: string,
+): Promise<number | null | undefined> {
+  for (const provider of getEnabledProviders()) {
+    if (provider instanceof GooglePlacesProvider) {
+      return provider.englishSearchRank(textQuery, placeId);
+    }
+  }
+  return undefined;
+}

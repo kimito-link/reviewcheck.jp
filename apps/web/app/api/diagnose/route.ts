@@ -4,7 +4,10 @@ import {
   diagnose,
   competitorSearchPlan,
   fetchCompetitors,
+  fetchEnglishSearchRank,
   fetchStore,
+  buildEnglishSearchQuery,
+  isPaidCallsDisabled,
   getEnabledProviders,
   withPublicPoint,
   guardMessage,
@@ -45,6 +48,9 @@ const NOT_FOUND_CACHE_TTL_SEC = 6 * 60 * 60;
 // 英語ページの有無。サイトの作りはそう頻繁に変わらないので1週間。読めなかったときは6時間。
 const ENGLISH_PAGE_CACHE_TTL_SEC = 7 * 24 * 60 * 60;
 type CachedEnglishPage = { status: "found" | "notFound" | null };
+// 英語検索での位置。順位は日々動くので1日。
+const ENGLISH_RANK_CACHE_TTL_SEC = 24 * 60 * 60;
+type CachedEnglishRank = { rank: number | null };
 type CachedStore = { notFound: true } | { notFound?: false; result: FetchStoreResult };
 
 interface DiagnoseBody {
@@ -200,6 +206,26 @@ async function handle(request: Request, body: DiagnoseBody) {
         })().catch(() => null)
       : Promise.resolve(null);
 
+  // 3.6) 英語検索での位置（MEO の所見 M5）。IDs Only の Text Search 1回＝Google の価格表で無料。
+  //      費用が出ないので日次予算は使わないが、止めるスイッチ（PAID_CALLS_DISABLED）には従う。
+  const englishQuery =
+    placesEnabled && !demo && context?.placeId && !isPaidCallsDisabled(process.env.PAID_CALLS_DISABLED)
+      ? buildEnglishSearchQuery(context.primaryType, base?.address)
+      : null;
+  const englishRankPromise: Promise<{ query: string; rank: number | null } | null> =
+    englishQuery && context?.placeId && store.englishSearch === undefined
+      ? (async () => {
+          const placeId = context.placeId!;
+          const key = `rc:enrank:v1:${placeId}:${englishQuery}`;
+          const hit = await cacheGet<CachedEnglishRank>(cache, key);
+          if (hit) return { query: englishQuery, rank: hit.rank };
+          const rank = await fetchEnglishSearchRank(englishQuery, placeId);
+          if (rank === undefined) return null;
+          await cacheSet(cache, key, { rank } satisfies CachedEnglishRank, ENGLISH_RANK_CACHE_TTL_SEC);
+          return { query: englishQuery, rank };
+        })().catch(() => null)
+      : Promise.resolve(null);
+
   // 4) 競合：手動入力があればそれを優先。無ければ周辺競合を自動検出（実データ取得時のみ）。
   let competitors: Competitor[] = body.competitors ?? [];
   if (
@@ -239,6 +265,8 @@ async function handle(request: Request, body: DiagnoseBody) {
 
   const englishPage = await englishPagePromise;
   if (englishPage) store.websiteEnglish = englishPage;
+  const englishSearch = await englishRankPromise;
+  if (englishSearch) store.englishSearch = englishSearch;
 
   try {
     const result = diagnose(
