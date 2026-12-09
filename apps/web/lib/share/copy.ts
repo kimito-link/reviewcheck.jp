@@ -11,6 +11,9 @@ import type { DiagnosisResult } from "@reviewcheck/core";
  * その差だけを見ると次の一歩が遠すぎる。まず届く中間の目標として 100 件を置く。
  * 差そのもの（あと何件で競合に並ぶか）は、結果画面ではこの目標の下に残す。
  * OGPは、100件未満の店では中間目標を先に出す。
+ *
+ * 件数が少ないことは「新しい店」の証拠にならない（何年も続く店でも100件未満はある）。
+ * だから文面に「オープン直後」「新しい店」などと書かない。開店日が分かる情報が無いため。
  */
 export const EARLY_REVIEW_COUNT = 100;
 
@@ -39,7 +42,7 @@ export function earlyGoalCopy(reviewCount: number): EarlyGoalCopy | null {
   if (!isEarlyReviewShop(reviewCount)) return null;
   const rest = EARLY_REVIEW_COUNT - Math.floor(reviewCount);
   const lead = `まずは100件へ、あと${rest}件`;
-  const timing = "オープン直後は増やしやすい時期です";
+  const timing = "件数が少ないうちは、1件ごとの差が大きく出ます";
   return { rest, lead, timing, text: `${lead}。${timing}` };
 }
 

@@ -135,16 +135,16 @@ describe("共有文", () => {
     expect(lines[1]).toContain("少ない");
     expect(lines[1]).toContain(`${Math.abs(sample.comparison?.reviewCountDiff ?? 0)}件`);
     expect(lines[2]).toContain("まずは100件へ、あと62件");
-    expect(lines[2]).toContain("オープン直後は増やしやすい時期です");
+    expect(lines[2]).toContain("件数が少ないうちは、1件ごとの差が大きく出ます");
     expect(lines[3]).toBe(url);
     const preview = buildSharePreview(sample);
     expect(preview.title).toBe("鮨門 京都店｜★4.2・口コミ38件");
     expect(preview.description).toBe(
-      "まずは100件へ、あと62件。オープン直後は増やしやすい時期です。口コミチェック.jp",
+      "まずは100件へ、あと62件。件数が少ないうちは、1件ごとの差が大きく出ます。口コミチェック.jp",
     );
     expect(preview.description).not.toContain("競合に並ぶまで");
     expect(preview.gapText).toBe(
-      "まずは100件へ、あと62件。オープン直後は増やしやすい時期です",
+      "まずは100件へ、あと62件。件数が少ないうちは、1件ごとの差が大きく出ます",
     );
     expect(preview.scoreText).toContain(`${sample.score}点`);
     const text = `${lines.join("\n")}\n${preview.title}\n${preview.description}\n${earlyShopLines(38)?.join("\n")}`;
@@ -184,12 +184,33 @@ describe("共有文", () => {
       15,
       "口コミ数が15件で、周辺21店の平均1635件を下回っている状態です。",
     );
-    expect(led.startsWith("まずは100件へ、あと85件。オープン直後は増やしやすい時期です。")).toBe(
+    expect(led.startsWith("まずは100件へ、あと85件。件数が少ないうちは、1件ごとの差が大きく出ます。")).toBe(
       true,
     );
     expect(led).toContain("下回っている");
     expect(leadWithEarlyGoal(120, "競合に並ぶまで")).toBe("競合に並ぶまで");
     expect(leadWithEarlyGoal(15, led)).toBe(led);
+  });
+
+  test("口コミが少ないだけの店を「オープン直後」と書かない（老舗でも100件未満はある）", () => {
+    const longRunning = diagnose({
+      store: { name: "ぎをん藤", rating: 4.7, reviewCount: 91, source: "manual" },
+      competitors: [{ name: "隣", rating: 4.3, reviewCount: 300 }],
+      diagnosedAt: "2026-12-09T00:00:00.000Z",
+      ruleVersion: "1.0",
+    });
+    const preview = buildSharePreview(longRunning);
+    const text = [
+      buildLineSummary(longRunning, "https://reviewcheck.jp/r/e19ff646558f/"),
+      preview.description,
+      preview.gapText,
+      earlyShopLines(91)?.join("\n") ?? "",
+      leadWithEarlyGoal(91, "本文"),
+    ].join("\n");
+    expect(text).toContain("まずは100件へ、あと9件");
+    for (const word of ["オープン", "開店", "新しい店", "開業"]) {
+      expect(text).not.toContain(word);
+    }
   });
 
   test("共有URLは短いIDを優先し、wwwは付けない", () => {
