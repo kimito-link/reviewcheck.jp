@@ -63,7 +63,7 @@ describe("結果画面の共有と件数が少ない店", () => {
       if (at >= 0) expect(goalAt).toBeLessThan(at);
     }
     expect(screen.getByText("まずは100件へ、あと55件。")).toBeInTheDocument();
-    expect(screen.getByText("オープン直後は増やしやすい時期です")).toBeInTheDocument();
+    expect(screen.getByText("件数が少ないうちは、1件ごとの差が大きく出ます")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "このエリアで比べたお店" }),
     ).toBeInTheDocument();
