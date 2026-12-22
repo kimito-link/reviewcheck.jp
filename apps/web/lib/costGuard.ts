@@ -84,7 +84,14 @@ export async function guardPlacesCall(
  * 他の自社製品から呼ぶ場合は CORS_ALLOWED_ORIGINS（カンマ区切り）に足す。
  * ★CORS はブラウザ以外（curl 等）を止めない。原価の守りは guardPlacesCall が本体。
  */
-const DEFAULT_ALLOWED_ORIGINS = ["https://reviewcheck.jp", "https://www.reviewcheck.jp"];
+// ★WEB健康診断（web-health-check-app）の結果の口コミの欄が「Googleの星を見る」で呼ぶ（2026-12-23 りんく）。
+//   アプリ（iOS / Android）も本番の Web を読むので、同じ2つのドメインで足りる。
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://reviewcheck.jp",
+  "https://www.reviewcheck.jp",
+  "https://web-health-check.link",
+  "https://app.web-health-check.link",
+];
 
 export function corsHeaders(request: Request, methods: string): Record<string, string> {
   const extra = (process.env.CORS_ALLOWED_ORIGINS ?? "")
