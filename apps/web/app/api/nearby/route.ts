@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     let stores = placesEnabled ? await cacheGet<NearbyStore[]>(cache, cacheKey) : null;
     if (!stores) {
       if (placesEnabled) {
-        const guard = await guardPlacesCall(request, "nearby", PLACES_COST_YEN.nearby);
+        const guard = await guardPlacesCall(request, "nearby", PLACES_COST_YEN.nearby, "nearby");
         if (!guard.ok) {
           // 取得しなかった。「候補なし」とは言わず、理由をそのまま返す（L6）。
           return NextResponse.json(

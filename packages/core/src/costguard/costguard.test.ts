@@ -17,6 +17,10 @@ import {
   normalizeStoreQueryKey,
   readLimit,
   reserveDailyBudget,
+  reserveMonthlyCalls,
+  SKUS_BY_PART,
+  PLACES_FREE_MONTHLY_CALLS,
+  FREE_TIER_MARGIN_CALLS,
   type CacheStore,
   type CounterStore,
 } from "./index.ts";
@@ -215,5 +219,37 @@ describe("isBearerAuthorized（cron・管理系は fail-closed）", () => {
     assert.equal(isBearerAuthorized("Bearer s3cret", "s3cret"), true);
     assert.equal(isBearerAuthorized("Bearer s3creT", "s3cret"), false);
     assert.equal(isBearerAuthorized(null, "s3cret"), false);
+  });
+});
+
+describe("月の無料枠（WEB健康診断の呼び出し・2026-12-23）", () => {
+  const at = new Date("2026-12-23T00:00:00Z");
+  test("limit 付きは、どれか1つでも超えたら全部戻して断る", async () => {
+    const store = memoryStore();
+    const opts = { skus: SKUS_BY_PART.store, limit: 2, at };
+    assert.deepEqual(await reserveMonthlyCalls(store, opts), { ok: true });
+    assert.deepEqual(await reserveMonthlyCalls(store, opts), { ok: true });
+    assert.deepEqual(await reserveMonthlyCalls(store, opts), { ok: false, reason: "free_tier_exhausted" });
+    // 断った分は戻っている
+    assert.equal(store.values.get("costguard:month:storeSearch:2026-12"), 2);
+    assert.equal(store.values.get("costguard:month:details:2026-12"), 2);
+  });
+  test("口コミチェック.jp 自身の呼び出しも同じ箱に数えるので、健康診断の分はその合計で止まる", async () => {
+    const store = memoryStore();
+    for (let i = 0; i < 3; i++) await reserveMonthlyCalls(store, { skus: SKUS_BY_PART.competitors, limit: null, at });
+    assert.deepEqual(await reserveMonthlyCalls(store, { skus: SKUS_BY_PART.competitors, limit: 3, at }), { ok: false, reason: "free_tier_exhausted" });
+  });
+  test("月が変わると数え直す", async () => {
+    const store = memoryStore();
+    await reserveMonthlyCalls(store, { skus: ["details"], limit: 1, at });
+    assert.deepEqual(await reserveMonthlyCalls(store, { skus: ["details"], limit: 1, at: new Date("2027-01-01T00:00:00Z") }), { ok: true });
+  });
+  test("ストアが無いとき、limit 付きは断り、数えるだけのほうは通す", async () => {
+    assert.deepEqual(await reserveMonthlyCalls(null, { skus: ["details"], limit: 900, at }), { ok: false, reason: "unavailable" });
+    assert.deepEqual(await reserveMonthlyCalls(null, { skus: ["details"], limit: null, at }), { ok: true });
+  });
+  test("枠は 1,000回から余白 100回を引いた 900回で止まる。断ったときの文は「今月」", () => {
+    assert.equal(PLACES_FREE_MONTHLY_CALLS - FREE_TIER_MARGIN_CALLS, 900);
+    assert.match(guardMessage("free_tier_exhausted", "store"), /今月/);
   });
 });

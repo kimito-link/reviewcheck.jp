@@ -100,7 +100,7 @@ async function handle(request: Request, body: DiagnoseBody) {
       fetched = { store: null, providers: [], isMock: false };
     } else {
       const guard = placesEnabled
-        ? await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.store)
+        ? await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.store, "store")
         : ({ ok: true } as const);
       if (guard.ok) {
         fetched = await fetchStore(storeQuery, { allowMock: demo });
@@ -218,7 +218,7 @@ async function handle(request: Request, body: DiagnoseBody) {
     if (cachedComp) {
       competitors = cachedComp;
     } else {
-      const guard = await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.competitors);
+      const guard = await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.competitors, "competitors");
       if (guard.ok) {
         try {
           competitors = await fetchCompetitors(context);
@@ -231,7 +231,9 @@ async function handle(request: Request, body: DiagnoseBody) {
       } else {
         // 取得しなかった。競合比較は「無し」ではなく「未取得」と伝える。
         notices.push(
-          "本日の自動取得の上限に達したため、周辺競合との比較は取得していません（未取得）。",
+          guard.reason === "free_tier_exhausted"
+            ? "今月の無料で自動取得できる回数に達したため、周辺競合との比較は取得していません（未取得）。"
+            : "本日の自動取得の上限に達したため、周辺競合との比較は取得していません（未取得）。",
         );
       }
     }

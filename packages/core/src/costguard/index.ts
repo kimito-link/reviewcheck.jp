@@ -69,7 +69,70 @@ export const DEFAULT_IP_DAILY_LIMIT = {
   nearby: 10,
 } as const;
 
-export type GuardReason = "disabled" | "budget_exhausted" | "rate_limited" | "unavailable";
+export type GuardReason = "disabled" | "budget_exhausted" | "rate_limited" | "unavailable" | "free_tier_exhausted";
+
+// ---------------------------------------------------------------------------
+// Google の月の無料枠（2026-12-23・WEB健康診断の「Googleの星を見る」用）。
+// 根拠: Places API (New) は SKU ごとに月の無料回数がある（Enterprise・Enterprise+Atmosphere は 1,000回。
+//   Pro はもっと多いが、ここでは全部 1,000 とみなす＝保守的）。
+// ★健康診断から来た呼び出しは「無料枠の中だけ」で止める。口コミチェック.jp 自身の呼び出しも同じ枠を使うので、
+//   全員の呼び出しを数え、健康診断の分だけ「数えた合計が枠の手前」で断る。
+// ★Google の月は太平洋時間、こちらは UTC で区切る。ずれと数え漏れを吸うため 100回の余白を残す。
+// ★キャッシュに当たった呼び出しは費用が出ないので数えない（guard を通らない）。
+// ---------------------------------------------------------------------------
+export const PLACES_FREE_MONTHLY_CALLS = 1000;
+export const FREE_TIER_MARGIN_CALLS = 100;
+
+/** 数える箱。店の検索（Text Search）・店の詳細（Place Details）・同業／周辺の検索（Text/Nearby Enterprise をまとめて保守的に） */
+export type PlacesSku = "storeSearch" | "details" | "areaSearch";
+export type PlacesCallPart = "store" | "competitors" | "nearby";
+export const SKUS_BY_PART: Record<PlacesCallPart, readonly PlacesSku[]> = {
+  store: ["storeSearch", "details"],
+  competitors: ["areaSearch"],
+  nearby: ["areaSearch"],
+};
+
+/** UTC の年月キー（YYYY-MM）。 */
+export function utcMonthKey(at: Date): string {
+  return at.toISOString().slice(0, 7);
+}
+
+/**
+ * 月の呼び出し回数を積む。limit を渡すと、どれか1つでも超えたら全部戻して断る（無料枠の中だけの呼び出し用）。
+ * limit が null なら数えるだけで断らない（口コミチェック.jp 自身の呼び出し。費用の守りは日次予算が担う）。
+ * ★ストアが無い・エラーのとき、limit 付きは断る（fail-closed）。数えるだけのほうは通す（今までの動きを変えない）。
+ */
+export async function reserveMonthlyCalls(
+  store: CounterStore | null,
+  opts: { skus: readonly PlacesSku[]; limit: number | null; at?: Date },
+): Promise<{ ok: true } | { ok: false; reason: "free_tier_exhausted" | "unavailable" }> {
+  const strict = opts.limit !== null;
+  if (!store) return strict ? { ok: false, reason: "unavailable" } : { ok: true };
+  const month = utcMonthKey(opts.at ?? new Date());
+  const done: string[] = [];
+  let over = false;
+  try {
+    for (const sku of opts.skus) {
+      const key = `costguard:month:${sku}:${month}`;
+      const after = Number(await store.incrby(key, 1));
+      done.push(key);
+      if (after === 1) await store.expire(key, 40 * 24 * 60 * 60);
+      if (strict && (!Number.isFinite(after) || after > (opts.limit as number))) over = true;
+    }
+  } catch {
+    if (!strict) return { ok: true };
+    over = true;
+  }
+  if (!over) return { ok: true };
+  for (const key of done) {
+    try {
+      await store.decrby(key, 1);
+    } catch {
+      // 戻せなくても止める（多く数える側）。
+    }
+  }
+  return { ok: false, reason: "free_tier_exhausted" };
+}
 
 export type ReserveResult =
   | { ok: true; reservedYen: number; usedYen: number; limitYen: number }
@@ -204,6 +267,8 @@ export function guardMessage(reason: GuardReason, what: "store" | "nearby"): str
       return `本日の自動取得の無料枠が終了しました（明日またご利用いただけます）。${tail}`;
     case "rate_limited":
       return `本日の自動取得の回数上限に達しました（明日またご利用いただけます）。${tail}`;
+    case "free_tier_exhausted":
+      return `今月の無料で自動取得できる回数に達しました（来月またご利用いただけます）。${tail}`;
     case "disabled":
     case "unavailable":
     default:
