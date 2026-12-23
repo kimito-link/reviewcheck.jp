@@ -1,0 +1,33 @@
+# テストを PR と main への push のたびに必ず走らせる（2026-12-23、web-ios-android #329 の段3）。
+#
+# ★なぜ要るか: packages/core・monitor の node:test 132 件と apps/web の vitest 75 件があるのに、
+#   CI のどこも `pnpm test` を呼んでおらず、壊れても誰も気づかない形だった
+#   （web-ios-android の templates/workflows/rollout-status.mjs が全リポを読んで見つけた）。
+#   走らないテストは無いのと同じ。このリポは公開リポなので Actions の分数はかからない。
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4   # 版は package.json の packageManager（pnpm@10.28.2）から読む
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22   # node --experimental-strip-types が要る（22.6 以上）
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
