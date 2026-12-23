@@ -6,6 +6,11 @@ import {
   isPaidCallsDisabled,
   readLimit,
   reserveDailyBudget,
+  reserveMonthlyCalls,
+  FREE_TIER_MARGIN_CALLS,
+  PLACES_FREE_MONTHLY_CALLS,
+  SKUS_BY_PART,
+  type PlacesCallPart,
   type CacheStore,
   type CounterStore,
   type GuardReason,
@@ -51,11 +56,22 @@ export async function guardPlacesCall(
   request: Request,
   kind: PlacesGuardKind,
   costYen: number,
+  part: PlacesCallPart,
 ): Promise<{ ok: true } | { ok: false; reason: GuardReason }> {
   if (isPaidCallsDisabled(process.env.PAID_CALLS_DISABLED)) {
     return { ok: false, reason: "disabled" };
   }
   const store = getCounterStore();
+  const freeOnly = isFreeTierOnlyCaller(request);
+  // WEB健康診断から来た分は、月の無料枠を先に確かめる（2026-12-23）。日次予算より先に見ないと、
+  // 無料枠が尽きた後の押下が日次予算だけを食い、口コミチェック.jp の利用者まで止めてしまう。
+  if (freeOnly) {
+    const free = await reserveMonthlyCalls(store, {
+      skus: SKUS_BY_PART[part],
+      limit: PLACES_FREE_MONTHLY_CALLS - FREE_TIER_MARGIN_CALLS,
+    });
+    if (!free.ok) return { ok: false, reason: free.reason };
+  }
 
   const ipLimit = readLimit(
     kind === "diagnose"
@@ -76,7 +92,20 @@ export async function guardPlacesCall(
     limitYen: readLimit(process.env.PLACES_ANON_DAILY_BUDGET_YEN, DEFAULT_ANON_DAILY_BUDGET_YEN),
   });
   if (!budget.ok) return { ok: false, reason: budget.reason };
+
+  // 口コミチェック.jp 自身の呼び出しも、同じ無料枠を使うので数える（断らない。費用の守りは日次予算）。
+  if (!freeOnly) await reserveMonthlyCalls(store, { skus: SKUS_BY_PART[part], limit: null });
   return { ok: true };
+}
+
+/**
+ * Google の月の無料枠の中だけで使う呼び出し元（WEB健康診断の「Googleの星を見る」）。
+ * ★Origin はブラウザ以外なら偽れるが、偽っても「より厳しく止まる」側にしか働かない。
+ */
+const FREE_TIER_ONLY_ORIGINS = new Set(["https://web-health-check.link", "https://app.web-health-check.link"]);
+export function isFreeTierOnlyCaller(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return !!origin && FREE_TIER_ONLY_ORIGINS.has(origin);
 }
 
 /**
@@ -84,7 +113,14 @@ export async function guardPlacesCall(
  * 他の自社製品から呼ぶ場合は CORS_ALLOWED_ORIGINS（カンマ区切り）に足す。
  * ★CORS はブラウザ以外（curl 等）を止めない。原価の守りは guardPlacesCall が本体。
  */
-const DEFAULT_ALLOWED_ORIGINS = ["https://reviewcheck.jp", "https://www.reviewcheck.jp"];
+// ★WEB健康診断（web-health-check-app）の結果の口コミの欄が「Googleの星を見る」で呼ぶ（2026-12-23 りんく）。
+//   アプリ（iOS / Android）も本番の Web を読むので、同じ2つのドメインで足りる。
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://reviewcheck.jp",
+  "https://www.reviewcheck.jp",
+  "https://web-health-check.link",
+  "https://app.web-health-check.link",
+];
 
 export function corsHeaders(request: Request, methods: string): Record<string, string> {
   const extra = (process.env.CORS_ALLOWED_ORIGINS ?? "")
