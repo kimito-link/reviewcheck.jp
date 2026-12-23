@@ -17,20 +17,42 @@ import { isShareId } from "./url";
  *
  * - LINEで送ったリンクは、その場で開かれず、店主がスタッフと話す数週間後に
  *   開かれることがある。30日だと相談の途中で切れる。
- * - 星と口コミ数は動く。90日（四半期）を超えた数値は「いまの店」として
- *   見せるには古い。切れたあとは、もう一度診断すれば新しい短いURLになる。
- * - 保存するのは店舗の公開情報と診断結果だけ。診断した人の連絡先や端末情報は入れない。
+ * - 診断した人の連絡先や端末情報は入れない。
+ *
+ * ★2026-12-23: Googleマップから取った店（source "places"）は、店名・住所・星・口コミ数・
+ * 同業の一覧を保存しない（Google Maps Platform 規約 3.2.3(a)(b)。Place ID は保存してよい＝
+ * Service Specific Terms A.3）。保存するのは Place ID・目標の星・うちが計算した点数だけ（v2）。
+ * 開いたときに Place ID で取り直して計算し直す。手入力・デモの結果は利用者自身の入力なので従来どおり（v1）。
  */
 export const SHARE_TTL_SEC = 90 * 24 * 60 * 60;
 
 export const SHARE_KEY_PREFIX = "rc:share:v1:";
 
-export interface StoredShare {
+/** 手入力・デモの結果。中身をそのまま持つ。 */
+export interface StoredShareFull {
   v: 1;
   id: string;
   savedAt: string;
   result: DiagnosisResult;
 }
+
+/** Googleマップから取った店。Place ID と、うちが計算した点数だけを持つ。 */
+export interface PlaceShare {
+  placeId: string;
+  targetRating?: number;
+  score: number;
+  band: DiagnosisResult["band"];
+  ruleVersion: string;
+  diagnosedAt: string;
+}
+
+export interface StoredSharePlace extends PlaceShare {
+  v: 2;
+  id: string;
+  savedAt: string;
+}
+
+export type StoredShare = StoredShareFull | StoredSharePlace;
 
 /** 診断した人の情報や、店舗の公開情報でないキーは残さない。 */
 const DENY_KEYS = new Set([
@@ -94,14 +116,81 @@ export function sanitizeShareResult(result: DiagnosisResult): DiagnosisResult | 
   return cleaned;
 }
 
+/**
+ * 保存する形を決める。Googleマップの店は Place ID だけ（v2）、それ以外は中身ごと（v1）。
+ * Googleマップの店で Place ID が無いときは短いURLを作らない（従来の /report/ URL を使う）。
+ */
+export function buildStoredShare(result: DiagnosisResult, savedAt: string): StoredShare | null {
+  const clean = sanitizeShareResult(result);
+  if (!clean) return null;
+  if (clean.input.store.source === "places") {
+    const place = placeShareOf(clean);
+    if (!place) return null;
+    const id = createHash("sha256").update(stableStringify(place)).digest("hex").slice(0, 12);
+    return isShareId(id) ? { v: 2, id, savedAt, ...place } : null;
+  }
+  const id = shareIdForResult(clean);
+  return id ? { v: 1, id, savedAt, result: clean } : null;
+}
+
+function placeShareOf(result: DiagnosisResult): PlaceShare | null {
+  const placeId = placeIdText(result.input.store.placeId);
+  if (!placeId) return null;
+  const place: PlaceShare = {
+    placeId,
+    score: result.score,
+    band: result.band,
+    ruleVersion: result.ruleVersion,
+    diagnosedAt: result.diagnosedAt,
+  };
+  const target = finite(result.input.targetRating, 1, 5);
+  if (target != null) place.targetRating = round1(target);
+  return place;
+}
+
 export function parseStoredShare(raw: unknown): StoredShare | null {
   if (!raw || typeof raw !== "object") return null;
-  const row = raw as Partial<StoredShare>;
-  if (row.v !== 1 || !isShareId(row.id)) return null;
+  const row = raw as Partial<StoredSharePlace> & Partial<StoredShareFull>;
+  if (!isShareId(row.id)) return null;
   const savedAt = iso(row.savedAt);
+  if (!savedAt) return null;
+  if (row.v === 2) {
+    const placeId = placeIdText(row.placeId);
+    const score = finite(row.score, 0, 100);
+    const ruleVersion = text(row.ruleVersion, 40);
+    const diagnosedAt = iso(row.diagnosedAt);
+    const band = row.band;
+    if (!placeId || score == null || !ruleVersion || !diagnosedAt) return null;
+    if (band !== "good" && band !== "fair" && band !== "weak" && band !== "poor") return null;
+    const place: StoredSharePlace = {
+      v: 2,
+      id: row.id,
+      savedAt,
+      placeId,
+      score: Math.round(score),
+      band,
+      ruleVersion,
+      diagnosedAt,
+    };
+    const target = finite(row.targetRating, 1, 5);
+    if (target != null) place.targetRating = round1(target);
+    return place;
+  }
+  if (row.v !== 1) return null;
   const result = sanitizeShareResult(row.result as DiagnosisResult);
-  if (!savedAt || !result) return null;
+  if (!result) return null;
+  // 2026-12-23 より前に中身ごと保存した Googleマップの店は、中身を使わず Place ID だけ読む。
+  if (result.input.store.source === "places") {
+    const place = placeShareOf(result);
+    return place ? { v: 2, id: row.id, savedAt, ...place } : null;
+  }
   return { v: 1, id: row.id, savedAt, result };
+}
+
+/** Places API の Place ID（英数字と - _ だけ）。 */
+function placeIdText(value: unknown): string | undefined {
+  const id = text(value, 200);
+  return id && /^[A-Za-z0-9_-]+$/.test(id) ? id : undefined;
 }
 
 function sanitizeInput(input: DiagnosisInput | undefined): DiagnosisInput | null {
