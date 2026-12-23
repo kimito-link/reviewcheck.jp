@@ -88,6 +88,25 @@ export function fallbackSharePreview(): SharePreview {
   };
 }
 
+/**
+ * Googleマップの店の共有リンク（Place ID だけ保存）のプレビュー。
+ * 店名・星・口コミ数は保存していないので出さない。出すのは、うちが計算した点数だけ。
+ * リンクプレビューのたびに Places API を呼ばない（LINE等の読み取りで費用が出ないように）。
+ */
+export function buildPlaceSharePreview(score: number): SharePreview {
+  const base = fallbackSharePreview();
+  const rounded = Number.isFinite(score) ? Math.round(score) : null;
+  const scoreText = rounded == null ? null : `選ばれやすさ ${rounded}点（目安）`;
+  return {
+    ...base,
+    title: scoreText ? `${scoreText}｜口コミ診断` : base.title,
+    description: "開くと、いまのGoogleマップの情報で計算し直します。口コミチェック.jp",
+    shopName: "Googleマップのお店",
+    gapText: "開くと、いまの情報で計算し直します",
+    scoreText,
+  };
+}
+
 /** LINEのリンクプレビューとOG画像に出す文。数値は診断結果だけを使う。 */
 export function buildSharePreview(result: DiagnosisResult): SharePreview {
   const store = result.input.store;

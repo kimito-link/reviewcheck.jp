@@ -58,11 +58,17 @@ interface DiagnoseBody {
   demo?: boolean;
   /** 競合を自動検出しない（手動入力のみ使う）場合 true。既定は自動検出する。 */
   noAutoCompetitors?: boolean;
+  /**
+   * 共有リンク（/r/<id>/）を開いた人の取り直し。新しい診断ではないので、
+   * 診断件数・業種別の集計に数えず、共有リンクも作り直さない。
+   */
+  fromShare?: boolean;
 }
 
 async function handle(request: Request, body: DiagnoseBody) {
   const CORS_HEADERS = corsHeaders(request, CORS_METHODS);
   const demo = body.demo === true;
+  const fromShare = body.fromShare === true;
   const query = body.query ?? {};
   const hasQuery = Boolean(
     query.text?.trim() || query.mapsUrl?.trim() || query.placeId?.trim(),
@@ -243,10 +249,10 @@ async function handle(request: Request, body: DiagnoseBody) {
     const reviewSource = demo ? DEMO_REVIEWS : reviews;
     result.reviewAnalysis = analyzeReviews(reviewSource);
     // 累計診断件数のカウント（石川氏の指摘対応）。デモ診断は実利用でないため数えない。
-    if (!demo) {
+    if (!demo && !fromShare) {
       incrementDiagnosisCount().catch(() => {});
     }
-    const saved = await saveShareResult(result);
+    const saved = fromShare ? null : await saveShareResult(result);
     let cohort: CohortPublic = { show: false };
     if (!demo && store.source !== "mock") {
       const touched =
@@ -264,7 +270,7 @@ async function handle(request: Request, body: DiagnoseBody) {
         reviewCount: store.reviewCount,
         hasOwnerReplies: store.hasOwnerReplies,
         ruleVersion: result.ruleVersion,
-        record: shouldRecordCohort({
+        record: !fromShare && shouldRecordCohort({
           demo,
           source: store.source,
           manualTouch: touched,

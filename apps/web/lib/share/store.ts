@@ -2,10 +2,10 @@ import { Redis } from "@upstash/redis";
 import type { DiagnosisResult } from "@reviewcheck/core";
 import {
   SHARE_TTL_SEC,
+  buildStoredShare,
   parseStoredShare,
-  sanitizeShareResult,
-  shareIdForResult,
   shareKey,
+  type PlaceShare,
   type StoredShare,
 } from "./snapshot";
 import { isShareId } from "./url";
@@ -104,25 +104,23 @@ export async function saveShareResult(
 ): Promise<{ id: string } | null> {
   const store = getShareStore();
   if (!store) return null;
-  const clean = sanitizeShareResult(result);
-  const id = clean ? shareIdForResult(clean) : null;
-  if (!clean || !id) return null;
-  const record: StoredShare = {
-    v: 1,
-    id,
-    savedAt: new Date().toISOString(),
-    result: clean,
-  };
+  const record = buildStoredShare(result, new Date().toISOString());
+  if (!record) return null;
   try {
     await withTimeout(store.putIfAbsent(record), 1500);
-    return { id };
+    return { id: record.id };
   } catch {
     return null;
   }
 }
 
+/**
+ * full = 手入力・デモの結果（中身ごと）。
+ * place = Googleマップの店。中身は無いので、開いたときに Place ID で取り直す。
+ */
 export type LoadedShare =
-  | { ok: true; result: DiagnosisResult }
+  | { ok: true; kind: "full"; result: DiagnosisResult }
+  | { ok: true; kind: "place"; place: PlaceShare }
   | { ok: false; reason: "invalid" | "missing" | "unavailable" };
 
 export async function loadShareResult(id: string): Promise<LoadedShare> {
@@ -132,7 +130,11 @@ export async function loadShareResult(id: string): Promise<LoadedShare> {
   try {
     const found = await withTimeout(store.get(id), 2500);
     if (!found) return { ok: false, reason: "missing" };
-    return { ok: true, result: found.result };
+    if (found.v === 2) {
+      const { v: _v, id: _id, savedAt: _savedAt, ...place } = found;
+      return { ok: true, kind: "place", place };
+    }
+    return { ok: true, kind: "full", result: found.result };
   } catch {
     return { ok: false, reason: "unavailable" };
   }

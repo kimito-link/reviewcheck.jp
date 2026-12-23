@@ -9,6 +9,8 @@ import {
 } from "./copy";
 import {
   SHARE_TTL_SEC,
+  buildStoredShare,
+  parseStoredShare,
   sanitizeShareResult,
   shareIdForResult,
 } from "./snapshot";
@@ -42,6 +44,42 @@ const sample = diagnose({
   ruleVersion: "1.0",
 });
 
+// 手入力の結果（利用者自身の入力なので中身ごと保存してよい）
+const manual = diagnose({
+  store: { ...sample.input.store, source: "manual" },
+  competitors: sample.input.competitors,
+  diagnosedAt: "2026-12-03T00:00:00.000Z",
+  ruleVersion: "1.0",
+});
+
+// Googleマップから取った店（Place ID あり）
+const fromPlaces = diagnose({
+  store: { ...sample.input.store, placeId: "ChIJ_sushi-01" },
+  competitors: sample.input.competitors.map((c, i) => ({ ...c, placeId: `ChIJcomp${i}` })),
+  targetRating: 4.5,
+  diagnosedAt: "2026-12-03T00:00:00.000Z",
+  ruleVersion: "1.0",
+});
+
+function fakeRedis() {
+  const calls: Array<{ key: string; ex: number; nx: boolean }> = [];
+  const rows = new Map<string, unknown>();
+  setShareStoreForTests(
+    shareStoreFromClient({
+      async get(key) {
+        return (rows.get(key) as never) ?? null;
+      },
+      async set(key, value, opts) {
+        calls.push({ key, ex: opts.ex, nx: opts.nx });
+        if (opts.nx && rows.has(key)) return null;
+        rows.set(key, JSON.parse(JSON.stringify(value)));
+        return "OK";
+      },
+    }),
+  );
+  return { calls, rows };
+}
+
 afterEach(() => {
   resetShareStoreForTests();
 });
@@ -72,38 +110,67 @@ describe("共有スナップショット", () => {
     expect(shareIdForResult(clean as DiagnosisResult)).toBe(shareIdForResult(dirty));
   });
 
-  test("Redis には90日の TTL で一度だけ書き、短いURLで読み戻す", async () => {
-    const calls: Array<{ key: string; ex: number; nx: boolean }> = [];
-    const rows = new Map<string, unknown>();
-    setShareStoreForTests(
-      shareStoreFromClient({
-        async get(key) {
-          return (rows.get(key) as never) ?? null;
-        },
-        async set(key, value, opts) {
-          calls.push({ key, ex: opts.ex, nx: opts.nx });
-          if (opts.nx && rows.has(key)) return null;
-          rows.set(key, value);
-          return "OK";
-        },
-      }),
-    );
-    const saved = await saveShareResult(sample);
+  test("Redis には90日の TTL で一度だけ書き、短いURLで読み戻す（手入力は中身ごと）", async () => {
+    const { calls, rows } = fakeRedis();
+    const saved = await saveShareResult(manual);
     expect(saved?.id).toMatch(/^[a-f0-9]{12}$/);
     expect(calls).toEqual([
       { key: `rc:share:v1:${saved?.id}`, ex: SHARE_TTL_SEC, nx: true },
     ]);
     const loaded = await loadShareResult(saved?.id ?? "");
-    expect(loaded.ok).toBe(true);
-    if (loaded.ok) expect(loaded.result.input.store.name).toBe("鮨門 京都店");
-    await saveShareResult(sample);
+    expect(loaded.ok && loaded.kind).toBe("full");
+    if (loaded.ok && loaded.kind === "full") {
+      expect(loaded.result.input.store.name).toBe("鮨門 京都店");
+    }
+    await saveShareResult(manual);
     expect(calls).toHaveLength(2);
     expect(rows.size).toBe(1);
   });
 
+  test("Googleマップの店は Place ID・目標の星・点数だけを保存し、店名・星・同業は残さない", async () => {
+    const { rows } = fakeRedis();
+    const saved = await saveShareResult(fromPlaces);
+    expect(saved?.id).toMatch(/^[a-f0-9]{12}$/);
+    const json = JSON.stringify([...rows.values()]);
+    for (const word of ["鮨門", "京都", "隣の店", "向かい", "+81", "maps.google", "ChIJcomp", '"rating"', "reviewCount"]) {
+      expect(json).not.toContain(word);
+    }
+    expect(json).toContain("ChIJ_sushi-01");
+    const loaded = await loadShareResult(saved?.id ?? "");
+    expect(loaded).toEqual({
+      ok: true,
+      kind: "place",
+      place: {
+        placeId: "ChIJ_sushi-01",
+        targetRating: 4.5,
+        score: fromPlaces.score,
+        band: fromPlaces.band,
+        ruleVersion: fromPlaces.ruleVersion,
+        diagnosedAt: fromPlaces.diagnosedAt,
+      },
+    });
+  });
+
+  test("Place ID の無い Googleマップの店は短いURLを作らない", () => {
+    expect(buildStoredShare(sample, "2026-12-23T00:00:00.000Z")).toBeNull();
+  });
+
+  test("前に中身ごと保存した Googleマップの店は、読むときに Place ID と点数だけにする", () => {
+    const oldRow = {
+      v: 1,
+      id: "abcdef012345",
+      savedAt: "2026-12-01T00:00:00.000Z",
+      result: fromPlaces,
+    };
+    const parsed = parseStoredShare(oldRow);
+    expect(parsed?.v).toBe(2);
+    expect(JSON.stringify(parsed)).not.toContain("鮨門");
+    expect(parseStoredShare({ ...oldRow, result: sample })).toBeNull();
+  });
+
   test("保存先が無いときは短いURLを作らず、期限が来たら消える", async () => {
     setShareStoreForTests(null);
-    expect(await saveShareResult(sample)).toBeNull();
+    expect(await saveShareResult(manual)).toBeNull();
     expect(await loadShareResult("abcdef012345")).toEqual({
       ok: false,
       reason: "unavailable",
@@ -112,7 +179,7 @@ describe("共有スナップショット", () => {
     let now = 1_000;
     const memory = new MemoryShareStore(() => now);
     setShareStoreForTests(memory);
-    const saved = await saveShareResult(sample);
+    const saved = await saveShareResult(manual);
     expect(saved).not.toBeNull();
     now += SHARE_TTL_SEC * 1000;
     expect(await loadShareResult(saved?.id ?? "")).toEqual({

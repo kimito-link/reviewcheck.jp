@@ -3,11 +3,16 @@ import Link from "next/link";
 import { SITE } from "@reviewcheck/config";
 import { Container } from "@/components/Container";
 import { ReportView } from "@/components/ReportView";
+import { SharedPlaceReport } from "@/components/SharedPlaceReport";
 import { AffiliateRefCapture } from "@/components/AffiliateRefCapture";
 import { JsonLd } from "@/components/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/jsonld";
 import { publishCohort } from "@/lib/cohort/service";
-import { buildSharePreview, fallbackSharePreview } from "@/lib/share/copy";
+import {
+  buildPlaceSharePreview,
+  buildSharePreview,
+  fallbackSharePreview,
+} from "@/lib/share/copy";
 import { requestOrigin } from "@/lib/share/origin";
 import { loadShareResult } from "@/lib/share/store";
 import { isShareId } from "@/lib/share/url";
@@ -19,8 +24,10 @@ type Params = { id: string };
 type SearchParams = { ref?: string; ref_line?: string };
 
 /**
- * 短い共有URL。保存済みの診断結果だけを表示する。
- * Places API は呼ばない（診断のときと同じ回数のまま）。
+ * 短い共有URL。
+ * - 手入力・デモの結果は、保存済みの中身をそのまま表示する。
+ * - Googleマップの店は Place ID と点数しか保存していないので、開いた人のブラウザで
+ *   計算し直す（SharedPlaceReport）。リンクプレビュー（metadata・OG画像）は点数だけで、Places API は呼ばない。
  */
 export async function generateMetadata({
   params,
@@ -37,7 +44,10 @@ export async function generateMetadata({
   }
   const loaded = await loadShareResult(id);
   if (!loaded.ok) return genericMetadata(pageUrl);
-  const preview = buildSharePreview(loaded.result);
+  const preview =
+    loaded.kind === "place"
+      ? buildPlaceSharePreview(loaded.place.score)
+      : buildSharePreview(loaded.result);
   return {
     metadataBase: new URL(origin),
     title: preview.title,
@@ -118,9 +128,39 @@ export default async function ShortReportPage({
     );
   }
 
-  const result = loaded.result;
   const origin = await requestOrigin();
   const shareUrl = `${origin}/r/${id}/`;
+  const crumbs = (
+    <JsonLd
+      data={breadcrumbJsonLd([
+        { name: "トップ", path: "/" },
+        { name: "口コミ診断", path: "/check/" },
+        { name: "診断結果", path: `/r/${id}/` },
+      ])}
+    />
+  );
+
+  if (loaded.kind === "place") {
+    const place = loaded.place;
+    return (
+      <Container className="pb-12 pt-4 sm:pt-6">
+        <AffiliateRefCapture />
+        {crumbs}
+        <h1 className="sr-only">選ばれやすさ {place.score}点（目安）</h1>
+        <SharedPlaceReport
+          placeId={place.placeId}
+          targetRating={place.targetRating}
+          sharedScore={place.score}
+          shareUrl={shareUrl}
+          refCode={ref}
+          refLine={refLine}
+          loadedRuleVersion={place.ruleVersion}
+        />
+      </Container>
+    );
+  }
+
+  const result = loaded.result;
   const fetchedAtRecorded = !Number.isNaN(Date.parse(result.diagnosedAt));
   let cohort = null;
   try {
@@ -141,13 +181,7 @@ export default async function ShortReportPage({
   return (
     <Container className="pb-12 pt-4 sm:pt-6">
       <AffiliateRefCapture />
-      <JsonLd
-        data={breadcrumbJsonLd([
-          { name: "トップ", path: "/" },
-          { name: "口コミ診断", path: "/check/" },
-          { name: "診断結果", path: `/r/${id}/` },
-        ])}
-      />
+      {crumbs}
       <h1 className="sr-only">
         選ばれやすさ {result.score}点（目安）
         {result.input.store.name ? `｜${result.input.store.name}` : ""}
