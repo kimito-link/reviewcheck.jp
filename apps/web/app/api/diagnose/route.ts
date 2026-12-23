@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import {
   analyzeReviews,
   diagnose,
-  competitorSearchPlan,
   fetchCompetitors,
   fetchStore,
   getEnabledProviders,
@@ -38,14 +37,16 @@ export function OPTIONS(request: Request) {
   return new NextResponse(null, { status: 204, headers: corsHeaders(request, CORS_METHODS) });
 }
 
-// 永続キャッシュ（L3）。星評価・口コミ数は日次でほぼ変わらない。
-const STORE_CACHE_TTL_SEC = 24 * 60 * 60;
+// 永続キャッシュ（L3）。★2026-12-23: 保存するのは「問い合わせ → Place ID」だけ。
+// 星・口コミ数・店名・住所・同業の一覧は Google のコンテンツなので保存しない（Google Maps Platform 規約 3.2.3(a)(b)。
+// Place ID は保存してよい＝Service Specific Terms A.3）。詳細は毎回 Place ID で取り直す（店の検索の分だけ費用が浮く）。
+const PLACE_ID_CACHE_TTL_SEC = 30 * 24 * 60 * 60;
 // 「見つからなかった」も覚える（同じ打ち間違いで二度払わない）。
 const NOT_FOUND_CACHE_TTL_SEC = 6 * 60 * 60;
 // 英語ページの有無。サイトの作りはそう頻繁に変わらないので1週間。読めなかったときは6時間。
 const ENGLISH_PAGE_CACHE_TTL_SEC = 7 * 24 * 60 * 60;
 type CachedEnglishPage = { status: "found" | "notFound" | null };
-type CachedStore = { notFound: true } | { notFound?: false; result: FetchStoreResult };
+type CachedPlaceId = { notFound: true } | { notFound?: false; placeId: string };
 
 interface DiagnoseBody {
   query?: { text?: string; mapsUrl?: string; placeId?: string };
@@ -89,31 +90,28 @@ async function handle(request: Request, body: DiagnoseBody) {
       placeId: query.placeId,
     };
     const normKey = normalizeStoreQueryKey(storeQuery);
-    const cacheKey = normKey ? `rc:store:v1:${normKey}` : null;
+    const cacheKey = normKey ? `rc:pid:v1:${normKey}` : null;
     const cached =
-      placesEnabled && cacheKey ? await cacheGet<CachedStore>(cache, cacheKey) : null;
+      placesEnabled && cacheKey ? await cacheGet<CachedPlaceId>(cache, cacheKey) : null;
 
     let fetched: FetchStoreResult | null = null;
-    if (cached && !cached.notFound) {
-      fetched = cached.result;
-    } else if (cached?.notFound) {
+    if (cached?.notFound) {
       fetched = { store: null, providers: [], isMock: false };
     } else {
       const guard = placesEnabled
         ? await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.store, "store")
         : ({ ok: true } as const);
       if (guard.ok) {
-        fetched = await fetchStore(storeQuery, { allowMock: demo });
+        // Place ID を覚えていれば、店の検索を飛ばして詳細だけ取り直す
+        const q = cached && !cached.notFound ? { placeId: cached.placeId } : storeQuery;
+        fetched = await fetchStore(q, { allowMock: demo });
         if (placesEnabled && cacheKey && !fetched.isMock) {
-          const value: CachedStore = fetched.store
-            ? { result: fetched }
-            : { notFound: true };
-          await cacheSet(
-            cache,
-            cacheKey,
-            value,
-            fetched.store ? STORE_CACHE_TTL_SEC : NOT_FOUND_CACHE_TTL_SEC,
-          );
+          const pid = fetched.context?.placeId ?? fetched.store?.placeId;
+          if (pid) {
+            await cacheSet(cache, cacheKey, { placeId: pid } satisfies CachedPlaceId, PLACE_ID_CACHE_TTL_SEC);
+          } else if (!fetched.store) {
+            await cacheSet(cache, cacheKey, { notFound: true } satisfies CachedPlaceId, NOT_FOUND_CACHE_TTL_SEC);
+          }
         }
       } else {
         storeGuardReason = guard.reason;
@@ -210,32 +208,21 @@ async function handle(request: Request, body: DiagnoseBody) {
   ) {
     // v3 は業種の商圏（飲食はテキスト検索・最大20件）。v2 は半径1.5kmの5件なので使わない。
     // 店ごとに競合の検索が1回だけ増える。
-    const plan = competitorSearchPlan(context);
-    const compKey = context.placeId
-      ? `rc:comp:v3:${context.placeId}:${plan.mode}:${plan.radiusMeters}:${plan.textQuery ?? plan.includedPrimaryTypes?.[0] ?? "none"}`
-      : null;
-    const cachedComp = compKey ? await cacheGet<Competitor[]>(cache, compKey) : null;
-    if (cachedComp) {
-      competitors = cachedComp;
-    } else {
-      const guard = await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.competitors, "competitors");
-      if (guard.ok) {
-        try {
-          competitors = await fetchCompetitors(context);
-          if (compKey && competitors.length > 0) {
-            await cacheSet(cache, compKey, competitors, STORE_CACHE_TTL_SEC);
-          }
-        } catch {
-          competitors = [];
-        }
-      } else {
-        // 取得しなかった。競合比較は「無し」ではなく「未取得」と伝える。
-        notices.push(
-          guard.reason === "free_tier_exhausted"
-            ? "今月の無料で自動取得できる回数に達したため、周辺競合との比較は取得していません（未取得）。"
-            : "本日の自動取得の上限に達したため、周辺競合との比較は取得していません（未取得）。",
-        );
+    // ★同業の星・件数は Google のコンテンツなので保存しない（2026-12-23）。毎回取り直す。
+    const guard = await guardPlacesCall(request, "diagnose", PLACES_COST_YEN.competitors, "competitors");
+    if (guard.ok) {
+      try {
+        competitors = await fetchCompetitors(context);
+      } catch {
+        competitors = [];
       }
+    } else {
+      // 取得しなかった。競合比較は「無し」ではなく「未取得」と伝える。
+      notices.push(
+        guard.reason === "free_tier_exhausted"
+          ? "今月の無料で自動取得できる回数に達したため、周辺競合との比較は取得していません（未取得）。"
+          : "本日の自動取得の上限に達したため、周辺競合との比較は取得していません（未取得）。",
+      );
     }
   }
 

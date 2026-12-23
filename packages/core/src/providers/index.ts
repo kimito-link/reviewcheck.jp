@@ -10,15 +10,13 @@ import {
 import { MockStoreProvider } from "./mock";
 import type { StoreDataProvider, StoreQuery } from "./types";
 
-/** 取得済み店舗詳細の短時間キャッシュ（再診断ループでのSKU払い直し・待ち時間を防ぐ）。 */
-type DetailedStore = {
-  store: StoreInput;
-  context: StoreContext;
-  reviews: ReviewItem[];
-};
+/**
+ * 問い合わせ → Place ID の短時間メモ（再診断ループで店の検索を払い直さない）。
+ * ★2026-12-23: 星・口コミ・店名などの Google のコンテンツは保存しない（Google Maps Platform 規約 3.2.3(a)(b)。
+ *   保存してよいのは Place ID だけ＝Service Specific Terms A.3）。詳細は毎回 Place ID で取り直す。
+ */
 const TTL_MS = 30 * 60 * 1000; // 30分
-const storeCache = new TtlCache<DetailedStore>(TTL_MS);
-const competitorsCache = new TtlCache<Competitor[]>(TTL_MS);
+const placeIdCache = new TtlCache<string>(TTL_MS);
 
 function storeCacheKey(q: StoreQuery): string {
   return [
@@ -78,13 +76,12 @@ export async function fetchStore(
   for (const provider of getEnabledProviders()) {
     // GooglePlacesProvider は座標・業種つきで取得できる
     if (provider instanceof GooglePlacesProvider) {
-      // キャッシュにあれば最上位SKUの再課金を避けて即返す
-      let detailed = cacheKey ? storeCache.get(cacheKey) : undefined;
-      if (!detailed) {
-        const fetched = await provider.fetchStoreDetailed(query);
-        if (fetched && cacheKey) storeCache.set(cacheKey, fetched);
-        detailed = fetched ?? undefined;
-      }
+      // Place ID が分かっていれば店の検索を飛ばし、詳細だけを取り直す（星・件数は保存しない）
+      const knownPlaceId = query.placeId?.trim() || (cacheKey ? placeIdCache.get(cacheKey) : undefined);
+      const fetched = await provider.fetchStoreDetailed(knownPlaceId ? { placeId: knownPlaceId } : query);
+      const pid = fetched?.context?.placeId ?? fetched?.store.placeId;
+      if (fetched && cacheKey && pid) placeIdCache.set(cacheKey, pid);
+      const detailed = fetched ?? undefined;
       if (detailed) {
         return {
           // 古いキャッシュは store に座標が無く、context にだけある。
@@ -137,15 +134,10 @@ export async function fetchCompetitors(
   options: FetchCompetitorsOptions = {},
 ): Promise<Competitor[]> {
   if (!context) return [];
-  // v2: 競合オブジェクトに公開座標を含める。v1 のメモリは座標が無いので使わない。
-  const key = `v3|${context.placeId ?? ""}|${context.primaryType ?? ""}|${context.category ?? ""}|${options.limit ?? ""}|${options.radius ?? ""}`;
   for (const provider of getEnabledProviders()) {
     if (provider instanceof GooglePlacesProvider) {
-      const cached = competitorsCache.get(key);
-      if (cached) return cached;
-      const result = await provider.fetchCompetitors(context, options);
-      if (result.length > 0) competitorsCache.set(key, result);
-      return result;
+      // ★同業の星・件数は Google のコンテンツなので保存しない（2026-12-23）。毎回取り直す。
+      return await provider.fetchCompetitors(context, options);
     }
   }
   return [];
